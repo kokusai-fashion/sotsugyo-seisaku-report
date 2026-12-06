@@ -1745,7 +1745,10 @@ export class OverlayEditor {
       const { blockId } = this.target
       return this.handOff(() => this.callbacks.onMergeBackward(blockId, ''))
     }
-    if (!this.typeset || !this.target || e.inputType === 'insertCompositionText') return
+    // 日本語の変換の入力は、ブラウザに任せる（変換を終えたら、書く欄の中身から読み直す：compositionend）。
+    // Safari（iPad・Mac）は、変換の確定で「変換中の字を消す（deleteCompositionText）」「確定した字を入れる（insertFromComposition）」も出す。
+    // 原稿にはまだ変換中の字が入っていないので、ここで受け持つと、カーソルの後ろの字を消してしまっていた（iPad の学生 2026-12-06）
+    if (!this.typeset || !this.target || /Composition/.test(e.inputType)) return
     // スマホで紙面に直接書く：日本語の変換中の入力（変換中の字を消すなど）は、ブラウザに任せる（変換を終えたら、書く欄の中身から読み直す）
     if (this.direct && (this.composingNow || e.isComposing)) return
     e.preventDefault()

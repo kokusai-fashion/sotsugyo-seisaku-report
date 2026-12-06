@@ -16,7 +16,7 @@ const OUT = 'poc-output/range-select'
 mkdirSync(OUT, { recursive: true })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function openSample(browser, viewport) {
+export async function openSample(browser, viewport) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   page.on('pageerror', (e) => console.log('pageerror(writingWrap):', e.message))
