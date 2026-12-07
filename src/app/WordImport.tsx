@@ -110,7 +110,10 @@ function readErrorText(e: unknown): string {
   return `読み取れませんでした。ファイルが壊れていないか、学科のひな形で書いた Word（.docx）のファイルかを確かめてください。${detail ? `（くわしく：${detail}）` : ''}`
 }
 
-/** OneDrive・Google ドライブ・iCloud Drive の中から選ぶときの説明（端末によって、ファイルを選ぶ画面が違う） */
+/**
+ * OneDrive・Google ドライブ・iCloud Drive の中から選ぶときの説明（端末によって、ファイルを選ぶ画面が違う）。
+ * パソコンは、ブラウザの Word（OneDrive）で書いたときの落とし方も書く（届いた声 1207-001：OneDrive のファイルに書いていて、ダウンロードの空のひな形を選んでいた）
+ */
 function CloudHint() {
   const device = deviceName()
   if (/^(iPhone|iPad)/.test(device))
@@ -128,12 +131,12 @@ function CloudHint() {
   if (/^Mac/.test(device))
     return (
       <p>
-        <b>OneDrive・Google ドライブ・iCloud Drive にあるとき</b>：「ファイルを選ぶ」で開く画面の左の欄から、その場所を選びます。ブラウザでしか開けない場所にあるときは、先にパソコンへダウンロードしてください。
+        <b>OneDrive・Google ドライブ・iCloud Drive にあるとき</b>：「ファイルを選ぶ」で開く画面の左の欄から、その場所を選びます。ブラウザでしか開けない場所にあるときは、先にパソコンへダウンロードしてください。OneDrive をブラウザで開いて書いたときは、Word の「ファイル」→「コピーの作成」→「コピーのダウンロード」で落とせます。
       </p>
     )
   return (
     <p>
-      <b>OneDrive・Google ドライブにあるとき</b>：「ファイルを選ぶ」で開く画面で、OneDrive などのフォルダを選びます。ブラウザでしか開けない場所にあるときは、先にパソコンへダウンロードしてください。
+      <b>OneDrive・Google ドライブにあるとき</b>：「ファイルを選ぶ」で開く画面で、OneDrive などのフォルダを選びます。ブラウザでしか開けない場所にあるときは、先にパソコンへダウンロードしてください。OneDrive をブラウザで開いて書いたときは、Word の「ファイル」→「コピーの作成」→「コピーのダウンロード」で落とせます。
     </p>
   )
 }
@@ -654,7 +657,14 @@ function WordConfirm({
       {nothing ? (
         <div className="word-warn">
           <b>本文の Word から、写せるものが見つかりませんでした</b>
-          見出し（「Ⅰ．」「ⅰ．」）や段落が読み取れませんでした。本文の Word（例：<FileName name="04_本文.docx" />）を選んでいるかを確かめて、「選び直す」から選び直してください。
+          {result.skippedPlaceholders > 0 ? (
+            // 書く前のひな形のまま（「〇〇〇〇」の行だけ）：書いた Word は、OneDrive などにある別のファイルだった（届いた声 1207-001：ダウンロードのフォルダの空のひな形を選んでいた）
+            <>選んだ Word は、まだ書いていないひな形のままです（「〇〇〇〇」の行だけでした）。書いた Word が OneDrive など別の場所にないか確かめて、「選び直す」から選んでください。</>
+          ) : (
+            <>
+              見出し（「Ⅰ．」「ⅰ．」）や段落が読み取れませんでした。本文の Word（例：<FileName name="04_本文.docx" />）を選んでいるかを確かめて、「選び直す」から選び直してください。
+            </>
+          )}
         </div>
       ) : (
         problems.length > 0 && (
