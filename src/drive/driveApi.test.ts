@@ -93,4 +93,72 @@ describe('ログイン（Google の窓）', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  // 押したときに部品をまだ読み込めていないと、読み込みを待ってから窓を開いていたため、ブラウザが窓を止めていた（エラーの記録 2026-12-07）
+  describe('部品の読み込み', () => {
+    type FakeScript = { src: string; onload?: () => void; onerror?: () => void; remove: () => void }
+    const setup = async () => {
+      vi.resetModules()
+      vi.useFakeTimers()
+      const scripts: FakeScript[] = []
+      const win: { google?: unknown } = {}
+      vi.stubGlobal('window', win)
+      vi.stubGlobal('document', { createElement: () => ({ src: '', async: false, remove: vi.fn() }), head: { append: (s: FakeScript) => scripts.push(s) } })
+      return { api: await import('./driveApi'), scripts, win }
+    }
+    const done = () => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+
+    it('まだ読み込み中に押されたら、窓を開かずに、もう一度押してもらう。読み込めなければ5秒おいて読み込み直し、読み込めたら次に押したときに、すぐ窓を開く', async () => {
+      const { api, scripts, win } = await setup()
+      try {
+        const preloading = api.preloadGis('client')
+        expect(scripts).toHaveLength(1)
+        expect(api.signInReady()).toBe(false)
+        await expect(api.signIn('client')).rejects.toMatchObject({ code: 'notReady', message: 'ログインの準備をしています。数秒待ってから、もう一度押してください' })
+        // 読み込み中のものを使い回す（もう1つ読み込み始めない）
+        expect(scripts).toHaveLength(1)
+        // 読み込めなかった：消して、5秒おいて読み込み直す
+        scripts[0].onerror!()
+        await vi.advanceTimersByTimeAsync(4999)
+        expect(scripts).toHaveLength(1)
+        expect(scripts[0].remove).toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(scripts).toHaveLength(2)
+        // 読み込めた：窓を開く準備も先に作り、押したら待たずにその場で開く
+        const opened: unknown[] = []
+        const initTokenClient = vi.fn(() => ({ requestAccessToken: (options: unknown) => opened.push(options) }))
+        win.google = { accounts: { oauth2: { initTokenClient, hasGrantedAllScopes: () => true, revoke: () => {} } } }
+        scripts[1].onload!()
+        await preloading
+        expect(initTokenClient).toHaveBeenCalledTimes(1)
+        expect(api.signInReady()).toBe(true)
+        void api.signIn('client')
+        expect(opened).toEqual([{ prompt: 'select_account' }])
+      } finally {
+        done()
+      }
+    })
+
+    it('30秒たっても読み込めなければ、待ってもらわずに、つながりを確かめて読み込み直してもらう（押すと、もう一度読み込み始める）', async () => {
+      const { api, scripts } = await setup()
+      try {
+        const preloading = api.preloadGis('client').catch((e: unknown) => e)
+        // はじめの1回と、5秒おきに6回（30秒）
+        for (let i = 0; i < 7; i++) {
+          if (i) await vi.advanceTimersByTimeAsync(5000)
+          expect(scripts).toHaveLength(i + 1)
+          scripts[i].onerror!()
+        }
+        expect(await preloading).toMatchObject({ code: 'gis' })
+        await vi.advanceTimersByTimeAsync(1)
+        await expect(api.signIn('client')).rejects.toMatchObject({ code: 'gis', message: expect.stringContaining('インターネットにつながっているかを確かめて、ページを読み込み直してください') })
+        expect(scripts).toHaveLength(8)
+      } finally {
+        done()
+      }
+    })
+  })
 })

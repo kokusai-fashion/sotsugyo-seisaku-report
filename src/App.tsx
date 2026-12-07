@@ -817,7 +817,9 @@ export default function App() {
       },
       (e) => {
         reportLoginProblem('開いたときのログイン', e, ready)
-        setGate({ kind: 'error', message: errorText(e) })
+        // 部品の準備ができていない・読み込めない（窓を開く前に止めた）ときは、「ポップアップを許可」の一言は出さない（的外れになる）
+        const beforePopup = e instanceof DriveError && (e.code === 'notReady' || e.code === 'gis')
+        setGate({ kind: 'error', message: errorText(e), noPopupHint: beforePopup })
       },
     )
   }

@@ -2,7 +2,8 @@
 // - ログインの失敗は、画面に出して受け止めるので、ふつうのエラーと違って自動では届かなかった（どこでつまずいたか分からなかった）
 // - 届くもの：どこでつまずいたか（開いたときのログインか、ログインし直しか）・押したときに Google のログインの部品を読み込み終えていたか・
 //   Google の返事・端末（LINE などアプリの中の画面で開いていれば、そう書く）・ブラウザの名前・開いてから押すまでの秒数。アドレスは入れない
-//   （部品を読み込む前に押すと、読み込みを待ってから窓を開くので、iPhone の Safari が窓を止めることがある：エラーの記録 2026-12-07）
+// - 部品を読み込む前に押したときは、窓を開かずに「数秒待って、もう一度」と知らせる（読み込みを待ってから窓を開くと、ブラウザが窓を止めて
+//   「ポップアップを止めています」と出ていた：エラーの記録 2026-12-07）。部品を読み込めなければ、5秒おいて読み込み直す
 // - 偽物の Google（fakeGoogle.mjs）で、ログインの窓が閉じられたことにして確かめる。本物の Google には一切つながない
 import { readFileSync } from 'node:fs'
 import { withEdge } from '../poc/edge.mjs'
@@ -72,7 +73,8 @@ await withEdge(async (browser) => {
   const second = drive.apiPosts.filter((p) => p.action === 'errorLog')[1] ?? {}
   check('窓を開けなかった：別のつまずきとして届く', !!second.message?.startsWith('開いたときのログインでつまずいた（popup・Google の部品は読み込み済み）：ログインの窓を開けませんでした'), second.message?.slice(0, 50))
 
-  // Google のログインの部品を読み込む前に押した（ここでは、読み込んだ部品を一時的に隠してまねる）：「読み込み前」と書かれ、別のつまずきとして届く
+  // Google のログインの部品を読み込む前に押した（ここでは、読み込んだ部品を一時的に隠してまねる）：窓は開かず、もう一度押してもらう。「読み込み前」と書かれ、別のつまずきとして届く
+  const loginsBefore = await page.evaluate(() => window.__logins ?? 0)
   await page.evaluate(() => {
     window.__gisHidden = window.google
     delete window.google
@@ -81,7 +83,9 @@ await withEdge(async (browser) => {
   await page.evaluate(() => (window.google = window.__gisHidden))
   await until(() => drive.apiPosts.filter((p) => p.action === 'errorLog').length >= 3)
   const third = drive.apiPosts.filter((p) => p.action === 'errorLog')[2] ?? {}
-  check('部品を読み込む前に押した：「Google の部品は読み込み前」と書かれる', !!third.message?.startsWith('開いたときのログインでつまずいた（popup・Google の部品は読み込み前）：'), third.message?.slice(0, 50))
+  check('部品を読み込む前に押した：「Google の部品は読み込み前」と書かれる', !!third.message?.startsWith('開いたときのログインでつまずいた（notReady・Google の部品は読み込み前）：ログインの準備をしています'), third.message?.slice(0, 50))
+  const notReady = await page.$eval('.login-over .login-err', (el) => ({ text: el.textContent ?? '', hint: !!el.querySelector('small') }))
+  check('部品を読み込む前に押した：窓は開かず、「数秒待って、もう一度」と知らせる（「ポップアップを許可」の一言は出さない）', notReady.text === 'ログインの準備をしています。数秒待ってから、もう一度押してください' && !notReady.hint && (await page.evaluate(() => window.__logins ?? 0)) === loginsBefore, JSON.stringify(notReady))
 
   // ふつうにログインできれば、記録は増えず、ツールに入れる
   await page.evaluate(() => (window.__fakeLoginError = ''))
@@ -89,6 +93,62 @@ await withEdge(async (browser) => {
   const entered = await until(() => page.evaluate(() => !document.querySelector('.login-over')), 60000)
   check('ログインできたときは、記録は増えず、ツールに入れる', entered && drive.apiPosts.filter((p) => p.action === 'errorLog').length === 3)
   await context.close()
+
+  // 部品の読み込みが遅い：読み込み終わる前に押すと、窓は開かずに待ってもらう。読み込み終わってから押せば、そのままログインできる
+  {
+    const slow = fakeDrive('00zz904@bunka-wu.ac.jp')
+    slow.gisDelay = 10000
+    const ctx = await browser.createBrowserContext()
+    const p2 = await ctx.newPage()
+    p2.on('pageerror', (e) => console.log('pageerror(loginLog slow):', e.message))
+    await p2.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('sotsugyo-seisaku-report-tour', 'done')
+        localStorage.setItem('sotsugyo-seisaku-report-zoom-tip', 'done')
+      } catch {}
+    })
+    await p2.setViewport(PHONE)
+    await routeGoogle(p2, slow, CONFIG)
+    await p2.goto(APP, { waitUntil: 'domcontentloaded', timeout: 90000 })
+    await p2.waitForSelector('.login-over .login-btn', { timeout: 90000 })
+    const early = await p2.evaluate(() => !window.google)
+    await p2.click('.login-over .login-btn')
+    await p2.waitForSelector('.login-over .login-err', { timeout: 15000 })
+    const shown2 = await p2.$eval('.login-over .login-err', (el) => ({ text: el.textContent ?? '', hint: !!el.querySelector('small') }))
+    check('読み込みが遅い：終わる前に押すと、窓は開かずに「数秒待って、もう一度」と知らせる', early && shown2.text === 'ログインの準備をしています。数秒待ってから、もう一度押してください' && !shown2.hint && !(await p2.evaluate(() => window.__logins ?? 0)), JSON.stringify({ early, ...shown2 }))
+    await p2.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/loginNotReady.png` : 'loginNotReady.png' }).catch(() => {})
+    check('読み込みが遅い：読み込みは1回だけ（押しても、もう1つ読み込み始めない）', slow.gisLoads === 1, `${slow.gisLoads}回`)
+    const loaded = await until(() => p2.evaluate(() => !!window.google?.accounts?.oauth2), 20000)
+    await p2.click('.login-over .login-btn')
+    const entered2 = await until(() => p2.evaluate(() => !document.querySelector('.login-over')), 60000)
+    check('読み込みが遅い：読み込み終わってから押せば、そのままログインできる', loaded && entered2 && (await p2.evaluate(() => window.__logins)) === 1)
+    await ctx.close()
+  }
+
+  // 部品を読み込めなかった（電波の具合など）：5秒おいて読み込み直すので、押したときには準備ができている
+  {
+    const flaky = fakeDrive('00zz905@bunka-wu.ac.jp')
+    flaky.gisFail = 1
+    const ctx = await browser.createBrowserContext()
+    const p3 = await ctx.newPage()
+    p3.on('pageerror', (e) => console.log('pageerror(loginLog flaky):', e.message))
+    await p3.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('sotsugyo-seisaku-report-tour', 'done')
+        localStorage.setItem('sotsugyo-seisaku-report-zoom-tip', 'done')
+      } catch {}
+    })
+    await p3.setViewport(PHONE)
+    await routeGoogle(p3, flaky, CONFIG)
+    await p3.goto(APP, { waitUntil: 'domcontentloaded', timeout: 90000 })
+    await p3.waitForSelector('.login-over .login-btn', { timeout: 90000 })
+    const ready = await until(() => p3.evaluate(() => !!window.google?.accounts?.oauth2), 20000)
+    check('読み込めなかった：少しおいて、自分で読み込み直す', ready && flaky.gisLoads === 2, `${flaky.gisLoads}回`)
+    await p3.click('.login-over .login-btn')
+    const entered3 = await until(() => p3.evaluate(() => !document.querySelector('.login-over')), 60000)
+    check('読み込めなかった：読み込み直したあとに押せば、そのままログインできる（つまずきの記録は届かない）', entered3 && !flaky.apiPosts.some((p) => p.action === 'errorLog'))
+    await ctx.close()
+  }
 })
 
 const passed = results.filter(Boolean).length

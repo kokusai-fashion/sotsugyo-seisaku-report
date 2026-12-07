@@ -74,13 +74,29 @@ function useOnline(): boolean {
 
 // ---- ログイン ----
 
+/**
+ * 知らせの終わりの短い句（「、」のあと16字まで）は、途中で折り返さない。
+ * 「…数秒待ってから、もう｜一度押してください」と切れていた（ことばの切れ目で折り返しても、「もう」と「一度」の間で切れる）
+ */
+function KeepTail({ text }: { text: string }) {
+  const tail = /、([^、。]{1,16})$/.exec(text)
+  if (!tail) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, tail.index + 1)}
+      <span className="nb">{tail[1]}</span>
+    </>
+  )
+}
+
 export type GateState =
   | { kind: 'login' }
   /** Google の窓でログインしている */
   | { kind: 'signing' }
   /** ドライブの原稿を確かめている・読み込んでいる */
   | { kind: 'loading'; done?: number; total?: number }
-  | { kind: 'error'; message: string; detail?: string }
+  /** noPopupHint：窓を開く前に止まった（部品の準備ができていない・読み込めない）。「ポップアップを許可」の一言は出さない */
+  | { kind: 'error'; message: string; detail?: string; noPopupHint?: boolean }
 
 /**
  * ログインの窓（mockups/v19 案A・v23 ② 案A）。ログインが済むまで、後ろの紙面は見せない（共用のパソコンで、前の人の原稿が見えないように）。
@@ -178,8 +194,8 @@ export function LoginGate({
               <div className="login-warn">インターネットにつながっていません。つながると、ログインできるようになります。</div>
             ) : gate.kind === 'error' ? (
               <div className="login-err">
-                {gate.message}
-                <small>ログインの窓が開かないときは、ブラウザのポップアップを許可してください</small>
+                <KeepTail text={gate.message} />
+                {!gate.noPopupHint && <small>ログインの窓が開かないときは、ブラウザのポップアップを許可してください</small>}
               </div>
             ) : previousEmail ? (
               <p className="login-lead">前回この端末で使ったアカウントです。自分のアカウントなら、そのまま続けてください。</p>

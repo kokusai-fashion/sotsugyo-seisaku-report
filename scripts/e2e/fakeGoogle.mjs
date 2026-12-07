@@ -10,7 +10,9 @@ export function fakeDrive(email = '00zz901@bunka-wu.ac.jp') {
   // uploadDelay：ファイルを送るのに、わざと時間をかける（ミリ秒。「置いています…」の表示を見るため）。
   // delay：どの呼び出しにも、わざと時間をかける（ミリ秒。ログイン・読み込み直すときの「待つ間の表示」を見るため。waiting.mjs）
   // apiPosts：PDF の控えのほかの窓口（学生の名簿 register・点検表の行 checkStatus・touchAfterFinal）。checkRow：checkStatus に返す自分の行（null はまだ載っていない）
-  const drive = { files, email, failNext: null, logins: 0, pdfCopies: [], apiPosts: [], checkRow: null, uploadDelay: 0, delay: 0 }
+  // gisFail：Google のログインの部品（gsi/client）を、はじめのこの回数だけ読み込めなかったことにする。gisDelay：部品を返すのを、わざと遅らせる（ミリ秒）。
+  // gisLoads：部品を読み込もうとした回数（loginLog1207.mjs）
+  const drive = { files, email, failNext: null, logins: 0, pdfCopies: [], apiPosts: [], checkRow: null, uploadDelay: 0, delay: 0, gisFail: 0, gisDelay: 0, gisLoads: 0 }
   // 1回ごとに1秒進めるが、本当の時刻より遅れない（遅れると、開き直したときの「保存 10:39」が前に出ていた時刻より古く見えた：学生の試し 8回目）
   const now = () => new Date((clock = Math.max(Date.now(), clock + 1000))).toISOString()
   const meta = (f) => ({ id: f.id, name: f.name, size: String(f.content?.length ?? 0), modifiedTime: f.modifiedTime, appProperties: f.appProperties })
@@ -149,7 +151,15 @@ export async function routeGoogle(page, drive, config) {
       }
       return request.respond({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ ok: true, year: config.fiscalYear, config }) })
     }
-    if (url.startsWith('https://accounts.google.com/gsi/client')) return request.respond({ status: 200, contentType: 'text/javascript', body: FAKE_GIS })
+    if (url.startsWith('https://accounts.google.com/gsi/client')) {
+      drive.gisLoads += 1
+      if (drive.gisFail > 0) {
+        drive.gisFail -= 1
+        return request.abort('failed').catch(() => {})
+      }
+      if (drive.gisDelay) await new Promise((resolve) => setTimeout(resolve, drive.gisDelay))
+      return request.respond({ status: 200, contentType: 'text/javascript', body: FAKE_GIS }).catch(() => {})
+    }
     if (url.startsWith('https://www.googleapis.com/')) {
       if (request.method() === 'OPTIONS') return request.respond({ status: 204, headers: CORS })
       // 試しを終えて画面を閉じている途中の呼び出しは、中身が読めないことがある。答えられなくても、試しの全体は止めない

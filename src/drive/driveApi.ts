@@ -56,23 +56,35 @@ export interface Token {
 }
 
 let gisLoading: Promise<Oauth2> | null = null
+/** 部品を読み込み始めた時刻（読み込めたら 0 に戻す）。押したときに準備ができていなければ、待ってもらうか、つながりを確かめてもらうかを、これで決める */
+let gisSince = 0
+/** これだけたっても読み込めなければ、待ってもらわずに、つながりを確かめて読み込み直してもらう */
+const GIS_GIVE_UP_MS = 30_000
+/** 読み込めなかったら、この間をおいて、この回数まで読み込み直す（preloadGis） */
+const GIS_RETRY_MS = 5_000
+const GIS_RETRIES = 6
 
 function loadGis(): Promise<Oauth2> {
   const loaded = gis()
   if (loaded) return Promise.resolve(loaded)
+  gisSince ||= Date.now()
   gisLoading ??= new Promise((resolve, reject) => {
     const script = document.createElement('script')
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
+    // 読み込めなかった：次に呼ばれたら、はじめから読み込み直す
+    const failed = (message: string) => {
+      gisLoading = null
+      script.remove()
+      reject(new DriveError('gis', message))
+    }
     script.onload = () => {
       const oauth2 = gis()
-      if (oauth2) resolve(oauth2)
-      else reject(new DriveError('gis', 'Google のログインの部品を読み込めませんでした'))
+      if (!oauth2) return failed('Google のログインの部品を読み込めませんでした')
+      gisSince = 0
+      resolve(oauth2)
     }
-    script.onerror = () => {
-      gisLoading = null
-      reject(new DriveError('gis', 'Google のログインの部品を読み込めませんでした（ネットワークか、ブラウザの設定で止められています）'))
-    }
+    script.onerror = () => failed('Google のログインの部品を読み込めませんでした（ネットワークか、ブラウザの設定で止められています）')
     document.head.append(script)
   })
   return gisLoading
@@ -80,12 +92,19 @@ function loadGis(): Promise<Oauth2> {
 
 /**
  * ログインの部品を先に読み込んでおく（ボタンを押したときに、すぐ Google の窓を開けるように）。
- * clientId を渡すと、Google の窓を開く準備（トークンのクライアント）も先に作っておく
+ * clientId を渡すと、Google の窓を開く準備（トークンのクライアント）も先に作っておく。
+ * 読み込めなければ、少しおいて読み込み直す（電波の具合などで読み込めないまま、押したときに窓を開けなかった：エラーの記録 2026-12-07）
  */
-export function preloadGis(clientId?: string): Promise<void> {
-  return loadGis().then((oauth2) => {
-    if (clientId) tokenClient(oauth2, clientId)
-  })
+export function preloadGis(clientId?: string, retries = GIS_RETRIES): Promise<void> {
+  return loadGis().then(
+    (oauth2) => {
+      if (clientId) tokenClient(oauth2, clientId)
+    },
+    (e: unknown) => {
+      if (retries <= 0) throw e
+      return new Promise<void>((resolve) => setTimeout(resolve, GIS_RETRY_MS)).then(() => preloadGis(clientId, retries - 1))
+    },
+  )
 }
 
 /** ログインの部品を読み込み終えているか（読み込み終えていれば、押した処理の中で、待たずに Google の窓を開ける） */
@@ -103,10 +122,20 @@ export interface SignInOptions {
 /**
  * ログインして、ドライブへの保存の許可をもらう（Google の小さな窓が開く）。
  * 窓はボタンを押したときにしか開けない（ブラウザが止める）ので、部品が読み込み済みなら、待たずにすぐ開く。
+ * まだ読み込めていなければ、窓は開かずに、もう一度押してもらう（code：notReady）。読み込み終わるのを待ってから開くと、
+ * 押してから時間がたっているため、ブラウザが窓を止めて「ポップアップを止めています」と出ていた（エラーの記録 2026-12-07）。
+ * 読み込みは続けるので、次に押したときには、すぐ開ける。30秒たっても読み込めなければ、つながりを確かめてもらう（code：gis）
  */
 export function signIn(clientId: string, options: SignInOptions = {}): Promise<Token> {
   const ready = gis()
-  return ready ? requestToken(ready, clientId, options) : loadGis().then((oauth2) => requestToken(oauth2, clientId, options))
+  if (ready) return requestToken(ready, clientId, options)
+  const waited = gisSince ? Date.now() - gisSince : 0
+  void preloadGis(clientId, 0).catch(() => {})
+  return Promise.reject(
+    waited > GIS_GIVE_UP_MS
+      ? new DriveError('gis', 'Google のログインの部品を読み込めません。インターネットにつながっているかを確かめて、ページを読み込み直してください')
+      : new DriveError('notReady', 'ログインの準備をしています。数秒待ってから、もう一度押してください'),
+  )
 }
 
 /** Google の窓の返事を待っているもの（窓を続けて開いたときは、どれにも同じ返事を渡す） */
