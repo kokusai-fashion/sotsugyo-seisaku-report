@@ -66,6 +66,8 @@ export interface CheckStudent {
   group: string
   pdf: { url: string; label: string } | null
   note: string
+  /** 「エラー 3件」のとき、ポインタを重ねると出る中身（点検表のセルのメモと同じ。ほかは ''） */
+  noteDetail?: string
   /** 回ごと（CheckView.rounds と同じ並び） */
   rounds: CheckRound[]
   abstractOk: boolean

@@ -172,6 +172,14 @@ await withEdge(async (browser) => {
     check('「自分の担当」で、梶田が入っている学生だけ', mineRows.length > 0 && mineRows.every((r) => r.includes('梶田')), `${mineRows.length}人`)
     await click(page, '.ck-filter .ck-chips button', 'コース全体')
     await wait(200)
+    // エラーを残したまま作った PDF（依頼者の選択 2026-12-07 案1）：知らせは赤の「エラー 2件」、ポインタを重ねると中身
+    const errNote = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('.ck-ta tbody .ck-warn')].find((x) => x.textContent === 'エラー 2件')
+      return el ? { red: el.classList.contains('red'), color: getComputedStyle(el).color, title: el.getAttribute('title') ?? '' } : null
+    })
+    check('エラーを残したまま PDF を作った学生は、知らせが赤の「エラー 2件」。ポインタを重ねると日付とエラーの中身', !!errNote && errNote.red && errNote.title.startsWith('12/7 に作った PDF に残っていたエラー') && errNote.title.includes('・本文：大見出しが入力されていない'), JSON.stringify(errNote))
+    const plainTitle = await page.evaluate(() => [...document.querySelectorAll('.ck-ta tbody .ck-warn')].filter((x) => !x.textContent.startsWith('エラー ')).every((x) => !x.hasAttribute('title')))
+    check('ほかの知らせ（PDF まだ など）には、ポインタの中身を付けない', plainTitle)
     await shot(page, '03-table')
 
     // カード：押すと右に記録

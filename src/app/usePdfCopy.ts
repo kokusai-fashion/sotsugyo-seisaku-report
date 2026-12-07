@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { DriveSync } from '../drive/driveSync'
-import { PDF_COPY_MAX_BYTES, pdfCopyPayload, postPdfCopy } from '../drive/pdfCopy'
+import { PDF_COPY_MAX_BYTES, pdfCopyPayload, postPdfCopy, type PdfErrors } from '../drive/pdfCopy'
 import type { Report } from '../model/types'
 import type { BuiltPdf } from '../pdf/exportPdf'
 
@@ -12,12 +12,13 @@ const API_URL = import.meta.env.VITE_CONFIG_API_URL as string | undefined
  * ドライブにログインして使っているときだけ（この端末だけに保存するとき・?nodrive・管理ページでドライブ保存を止めているときは送らない）。
  * 学生の画面には何も出さない（決まったこと）。混んでいる・つながらないときは、少し待って送り直す（drive/pdfCopy.ts）。それでも送れなかったら、開発ツールのコンソールにだけ書く。
  * - onStart：「PDF を保存する（作る）」を押したとき。許可が切れそうなら延ばしておく（パソコンだけ）
- * - onBuilt：PDF ができたとき。後ろで送る（保存・共有を待たせない）。許可が切れていたら、ログインし直すまで待つ（いちばん新しい PDF だけ）
+ * - onBuilt：PDF ができたとき。後ろで送る（保存・共有を待たせない）。許可が切れていたら、ログインし直すまで待つ（いちばん新しい PDF だけ）。
+ *   作ったときに残っていたエラーも一緒に送る（点検表の「知らせ」の「エラー 3件」）
  * - onClosed：PDF の窓を閉じたとき。許可が切れて待っていたら、「もう一度ログイン」の窓を出す
  */
 export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
   /** 許可が切れていて、まだ送れていない控え */
-  const waiting = useRef<{ pdf: Blob; report: Report } | null>(null)
+  const waiting = useRef<{ pdf: Blob; report: Report; errors: PdfErrors } | null>(null)
   const enabledRef = useRef(enabled)
   useEffect(() => {
     enabledRef.current = enabled
@@ -25,7 +26,7 @@ export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
   }, [enabled])
 
   const copier = useMemo(() => {
-    const send = async (pdf: Blob, report: Report) => {
+    const send = async (pdf: Blob, report: Report, errors: PdfErrors) => {
       if (!drive || !API_URL || !enabledRef.current) return
       if (pdf.size > PDF_COPY_MAX_BYTES) {
         console.warn(`PDF の控えを先生のフォルダに送りませんでした（大きすぎます：${Math.round(pdf.size / 1024 / 1024)}MB）`)
@@ -33,12 +34,12 @@ export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
       }
       const token = await drive.copyToken()
       if (!token) {
-        waiting.current = { pdf, report }
+        waiting.current = { pdf, report, errors }
         return
       }
       waiting.current = null
       try {
-        await postPdfCopy(API_URL, await pdfCopyPayload(token.accessToken, report, pdf))
+        await postPdfCopy(API_URL, await pdfCopyPayload(token.accessToken, report, pdf, errors))
       } catch (e) {
         console.error('PDF の控えを先生のフォルダに送れませんでした：', e instanceof Error ? e.message : e)
       }
@@ -47,8 +48,8 @@ export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
       onStart: () => {
         if (drive && API_URL && enabledRef.current) drive.renewForExport()
       },
-      onBuilt: (pdf: BuiltPdf, report: Report) => {
-        void send(pdf.blob, report)
+      onBuilt: (pdf: BuiltPdf, report: Report, errors: PdfErrors) => {
+        void send(pdf.blob, report, errors)
       },
       onClosed: () => {
         if (waiting.current) drive?.noticeExpired()
@@ -58,7 +59,7 @@ export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
         const w = waiting.current
         if (w && drive?.tokenValid) {
           waiting.current = null
-          void send(w.pdf, w.report)
+          void send(w.pdf, w.report, w.errors)
         }
       },
     }

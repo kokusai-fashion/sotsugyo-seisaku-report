@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { currentConfig } from '../config'
 import { createReport } from '../model/newReport'
-import { blobToBase64, PdfCopyError, pdfCopyPayload, postPdfCopy, type PdfCopyPayload } from './pdfCopy'
+import { blobToBase64, PdfCopyError, pdfCopyPayload, pdfErrorsOf, postPdfCopy, type PdfCopyPayload } from './pdfCopy'
 
 /** base64 を読み戻した中身（1文字が1バイト） */
 const decoded = (base64: string) => [...atob(base64)].map((c) => c.charCodeAt(0))
@@ -21,13 +21,28 @@ describe('PDF の控えの中身', () => {
     const report = createReport(currentConfig, currentConfig.courses[0].id)
     report.basicInfo = { ...report.basicInfo, studentId: ' 00ZZ0123 ', name: '文化　花子 ' }
     const payload = await pdfCopyPayload('token-1', report, pdfBlob())
-    expect({ ...payload, pdf: undefined }).toEqual({ action: 'pdfCopy', token: 'token-1', year: currentConfig.fiscalYear, courseId: currentConfig.courses[0].id, studentId: '00ZZ0123', name: '文化　花子', pdf: undefined })
+    expect({ ...payload, pdf: undefined }).toEqual({ action: 'pdfCopy', token: 'token-1', year: currentConfig.fiscalYear, courseId: currentConfig.courses[0].id, studentId: '00ZZ0123', name: '文化　花子', pdf: undefined, errorCount: 0, errors: [] })
     expect(atob(payload.pdf)).toBe('%PDF-1.4\nbody\n%%EOF')
+  })
+
+  it('作ったときに残っていたエラーも入れる（同じ指摘は「（2か所）」とまとめ、数は1つずつ数える）', async () => {
+    const report = createReport(currentConfig, currentConfig.courses[0].id)
+    const errors = pdfErrorsOf(['本文：大見出しが入力されていない', '表紙：サブタイトルが入っていない', '本文：大見出しが入力されていない'])
+    expect(errors).toEqual({ count: 3, items: ['本文：大見出しが入力されていない（2か所）', '表紙：サブタイトルが入っていない'] })
+    const payload = await pdfCopyPayload('token-1', report, pdfBlob(), errors)
+    expect(payload).toMatchObject({ errorCount: 3, errors: ['本文：大見出しが入力されていない（2か所）', '表紙：サブタイトルが入っていない'] })
+  })
+
+  it('送る指摘の名前は20まで・1つ100字まで（数はすべて数える）', () => {
+    const errors = pdfErrorsOf(Array.from({ length: 25 }, (_, i) => `本文：指摘${i}${'あ'.repeat(120)}`))
+    expect(errors.count).toBe(25)
+    expect(errors.items).toHaveLength(20)
+    expect(errors.items.every((t) => t.length <= 100)).toBe(true)
   })
 })
 
 describe('PDF の控えを送る', () => {
-  const payload: PdfCopyPayload = { action: 'pdfCopy', token: 't', year: 2026, courseId: 'c', studentId: '00ZZ0123', name: '文化花子', pdf: 'JVBERg==' }
+  const payload: PdfCopyPayload = { action: 'pdfCopy', token: 't', year: 2026, courseId: 'c', studentId: '00ZZ0123', name: '文化花子', pdf: 'JVBERg==', errorCount: 0, errors: [] }
   const answer = (body: unknown, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
 
   it('JSON を text/plain で1回送る（事前の問い合わせが要らない形。Google の cookie は送らない）', async () => {

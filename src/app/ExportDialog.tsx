@@ -15,6 +15,7 @@ import { checkSummary, goToTarget } from './checkSummary'
 import { Modal } from './dialogs'
 import { Icon } from './icons'
 import { AREA_LABELS } from './labels'
+import { pdfErrorsOf, type PdfErrors } from '../drive/pdfCopy'
 import type { DrivePdfState } from './useDrivePdf'
 import { Keep } from './keepPhrases'
 
@@ -158,7 +159,7 @@ interface Props {
   /** 「PDF を保存する（作る）」を押したとき（押した処理の中で呼ぶ。ドライブの許可が切れそうなら延ばしておく。app/usePdfCopy.ts） */
   onStart?: () => void
   /** PDF ができたとき（作り直さずに、同じ PDF の控えを先生のドライブのフォルダに送る。app/usePdfCopy.ts。自分のドライブにも置く。app/useDrivePdf.ts） */
-  onBuilt?: (pdf: BuiltPdf) => void
+  onBuilt?: (pdf: BuiltPdf, errors: PdfErrors) => void
   /** 自分のドライブの「卒業制作報告書」フォルダにも置いている途中・置いた（できた窓に1行で出す。置かないときは null） */
   drivePdf?: DrivePdfState
   /** ページを読み込み直す（書いたものを保存してから。PDF を作る部品を読み込めなかったとき。App.tsx の reloadTool） */
@@ -279,6 +280,8 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
   const { rows, fixes } = checkSummary(snap, config)
   const notYet = rows.filter((r) => r.state === 'todo')
   const left = fixes.length > 0 || notYet.length > 0
+  // 残っているエラー（要確認は除く）。PDF の控えと一緒に送り、先生の点検表の「知らせ」に「エラー 3件」と出す（依頼者の選択 2026-12-07 案1）
+  const errors = pdfErrorsOf(fixes.filter((f) => f.severity === 'error').map((f) => `${AREA_LABELS[f.area]}：${f.title}`))
   const abstractWaiting = snap.report.abstract.started === false
   // まだ何も書いていない章（PDF に入れない。editor.pdfPages）。窓に名前を出す（提出のときに、章を書き忘れたまま気づかないことがないように）
   const notStarted = snap.report.body.flatMap((c, i) => (chapterNotStarted(c) ? [`${chapterLabel(i)}${c.title}`] : []))
@@ -423,7 +426,7 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
       setPhase({ kind: 'done', pdf, saved: '' })
       if (mode === 'download') save(pdf)
       // 保存を始めてから、先生のフォルダへの控えを送り、自分のドライブにも置く（後ろで。保存・共有を待たせない）
-      onBuilt?.(pdf)
+      onBuilt?.(pdf, errors)
     } catch (e) {
       // 「やめる」で止めたときは、最初の画面に戻っている
       if (controller.signal.aborted) return

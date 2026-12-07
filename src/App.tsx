@@ -1475,8 +1475,8 @@ export default function App() {
           snap={snap}
           config={config}
           onStart={pdfCopy.onStart}
-          onBuilt={(pdf) => {
-            pdfCopy.onBuilt(pdf, editor.getSnapshot().report)
+          onBuilt={(pdf, errors) => {
+            pdfCopy.onBuilt(pdf, editor.getSnapshot().report, errors)
             drivePdf.onBuilt(pdf)
           }}
           drivePdf={drivePdf.state}

@@ -209,12 +209,16 @@ await withEdge(async (browser) => {
     }, TOKEN_KEY)
     const shown = await pc.page.evaluate(() => document.querySelector('.modal')?.textContent ?? '')
     await pc.page.screenshot({ path: 'poc-output/e2e/drive-pdf-copy.png' })
+    // 残っていたエラーの数と中身（点検表の「知らせ」用）。数は 0 以上、中身は数より多くない（同じ指摘は1つにまとめる）
+    const { errorCount, errors, ...rest } = copy.data ?? {}
+    const errorsOk = Number.isInteger(errorCount) && errorCount >= 0 && Array.isArray(errors) && errors.length <= errorCount && (errorCount === 0) === (errors.length === 0) && errors.every((t) => typeof t === 'string' && /^[^：]+：/.test(t))
     check(
-      'PDF を書き出すと、同じ PDF の控えを1つだけ、学科の窓口に送る（いまのログインの許可・年度・コース・表紙の学籍番号と氏名・PDF。JSON を text/plain で、cookie なし）',
+      'PDF を書き出すと、同じ PDF の控えを1つだけ、学科の窓口に送る（いまのログインの許可・年度・コース・表紙の学籍番号と氏名・残っていたエラー・PDF。JSON を text/plain で、cookie なし）',
       sent &&
         drive.pdfCopies.length === before + 1 &&
         /^https:\/\/script\.google\.com\/macros\//.test(copy.url) &&
-        JSON.stringify(copy.data) === JSON.stringify({ action: 'pdfCopy', token: expected.token, year: expected.year, courseId: expected.courseId, studentId: '00ZZ901', name: '文化　花子' }) &&
+        JSON.stringify(rest) === JSON.stringify({ action: 'pdfCopy', token: expected.token, year: expected.year, courseId: expected.courseId, studentId: '00ZZ901', name: '文化　花子' }) &&
+        errorsOk &&
         copy.pdfHead.startsWith('%PDF-') &&
         copy.pdfBytes > 10000 &&
         copy.contentType.startsWith('text/plain') &&
@@ -237,9 +241,17 @@ await withEdge(async (browser) => {
     await pc.page.click('.modal .close')
 
     // 氏名を直して、もう一度書き出す：同じファイルの中身を新しくし、名前も今の名前にする（2つめのファイルは作らない）
+    // 本文に直すところのエラー（「製作」）を入れておき、控えに残っていたエラーの数と中身が付くかも見る（点検表の「エラー n件」。2026-12-07 案1）
     await setInfo(pc.page, { name: '文化　花子子' })
+    const bodyBefore = await pc.page.evaluate(() => JSON.stringify(window.__editor.getSnapshot().report.body))
+    await pc.page.evaluate(() => {
+      let done = false
+      window.__editor.update((r) => ({ ...r, body: r.body.map((c) => ({ ...c, blocks: c.blocks.map((b) => (!done && Array.isArray(b.content) && (done = true) ? { ...b, content: [...b.content, { type: 'text', text: '衣装を製作した。' }] } : b)) })) }))
+    })
+    const copiesBefore = drive.pdfCopies.length
     await pc.page.click('.side .export')
     await pc.page.waitForSelector('.modal .pdf-start')
+    const shownErrors = await pc.page.evaluate(() => [...document.querySelectorAll('.modal .fix-list li:not(.warning):not(.more) button')].map((b) => b.textContent))
     await pc.page.click('.modal .pdf-start')
     await pc.page.waitForSelector('.modal .pdf-open', { timeout: 120000 })
     await pc.page.evaluate(() => window.dispatchEvent(new Event('blur')))
@@ -250,7 +262,15 @@ await withEdge(async (browser) => {
       again.length === 1 && again[0].id === own[0]?.id && again[0].name === '00ZZ901_文化花子子.pdf' && again[0].modifiedTime !== own[0]?.modifiedTime,
       JSON.stringify(again),
     )
+    await until(() => drive.pdfCopies.length > copiesBefore, 30000)
+    const errCopy = drive.pdfCopies.at(-1)?.data ?? {}
+    check(
+      'エラーを残したまま書き出すと、控えにエラーの数と中身（「本文：…」）を付ける。中身は、書き出しの窓に出たエラーと同じ',
+      errCopy.errorCount >= 1 && errCopy.errors.some((t) => t.includes('「製作」ではなく「制作」')) && errCopy.errors.every((t) => shownErrors.some((s) => t.startsWith(s))),
+      JSON.stringify({ errorCount: errCopy.errorCount, errors: errCopy.errors, shownErrors }),
+    )
     await pc.page.click('.modal .close')
+    await pc.page.evaluate((body) => window.__editor.update((r) => ({ ...r, body: JSON.parse(body) })), bodyBefore)
     await setInfo(pc.page, { name: '文化　花子' })
     // 名前だけでなく、パソコンの原稿の最後の変更がドライブに届くまで待つ（「文化花子子」への名前の変更がまだ送られていないと、名前は前と同じで、
     // 待たずに次へ進み、5秒後にパソコンが送った原稿を、スマホが「別の端末で書いた原稿」として見つけてしまう）

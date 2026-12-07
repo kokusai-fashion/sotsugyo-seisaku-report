@@ -22,7 +22,36 @@ export interface PdfCopyPayload {
   name: string
   /** PDF の中身（base64） */
   pdf: string
+  /** PDF を作ったときに残っていた「直すところ」のエラーの数（点検表の「知らせ」に「エラー 3件」と出す） */
+  errorCount: number
+  /** そのエラーの名前（同じものはまとめる。点検表の「知らせ」のセルのメモに出す） */
+  errors: string[]
 }
+
+/**
+ * PDF を作ったときに残っていた「直すところ」のエラー。先生が点検表で、エラーを残したまま作った PDF だと分かるように送る
+ * （依頼者の選択 2026-12-07 案1：点検表の「知らせ」に「エラー 3件」、セルのメモに中身。PDF そのものには何も付けない）。要確認・まだのところは数えない
+ */
+export interface PdfErrors {
+  /** エラーの数（同じ指摘が2か所なら2） */
+  count: number
+  /** 指摘の名前（「本文：大見出しが入力されていない（2か所）」。同じ指摘はまとめる。PDF_ERRORS_MAX まで） */
+  items: string[]
+}
+
+/** 送る指摘の名前の数と長さの上限（窓口の上限と同じ） */
+export const PDF_ERRORS_MAX = 20
+const PDF_ERROR_LENGTH = 100
+
+/** エラーの指摘の名前（「本文：大見出しが入力されていない」）から、送る形にする（同じ指摘は「（2か所）」とまとめる） */
+export function pdfErrorsOf(titles: string[]): PdfErrors {
+  const counts = new Map<string, number>()
+  for (const t of titles) counts.set(t, (counts.get(t) ?? 0) + 1)
+  const items = [...counts].slice(0, PDF_ERRORS_MAX).map(([t, n]) => (n > 1 ? `${t}（${n}か所）` : t).slice(0, PDF_ERROR_LENGTH))
+  return { count: titles.length, items }
+}
+
+export const NO_PDF_ERRORS: PdfErrors = { count: 0, items: [] }
 
 /** 送れる PDF の大きさの上限（窓口の上限と同じ 40MB。ふつうは数 MB） */
 export const PDF_COPY_MAX_BYTES = 40 * 1024 * 1024
@@ -36,10 +65,20 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(chunks.join(''))
 }
 
-/** 窓口に送る中身を作る（原稿の年度・コース・表紙の学籍番号と氏名、PDF） */
-export async function pdfCopyPayload(token: string, report: Report, pdf: Blob): Promise<PdfCopyPayload> {
+/** 窓口に送る中身を作る（原稿の年度・コース・表紙の学籍番号と氏名、PDF、作ったときに残っていたエラー） */
+export async function pdfCopyPayload(token: string, report: Report, pdf: Blob, errors: PdfErrors = NO_PDF_ERRORS): Promise<PdfCopyPayload> {
   const { courseId, studentId, name } = report.basicInfo
-  return { action: 'pdfCopy', token, year: report.fiscalYear, courseId: courseId ?? '', studentId: studentId.trim(), name: name.trim(), pdf: await blobToBase64(pdf) }
+  return {
+    action: 'pdfCopy',
+    token,
+    year: report.fiscalYear,
+    courseId: courseId ?? '',
+    studentId: studentId.trim(),
+    name: name.trim(),
+    pdf: await blobToBase64(pdf),
+    errorCount: errors.count,
+    errors: errors.items,
+  }
 }
 
 /** 送れなかった（窓口が断った・送り直しても届かなかった）。理由は message */

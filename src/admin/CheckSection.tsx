@@ -291,7 +291,13 @@ export function CheckSection({ year, courses, me, adminUrl, admin, phone, notice
     ) : (
       <span className="ck-warn gray">PDF まだ</span>
     )
-  const note = (s: CheckStudent) => (s.note && s.note !== 'PDF まだ' ? <span className={`ck-warn ${s.note.startsWith('書き換え') || s.note.startsWith('並び') ? 'red' : 'gray'}`}>{s.note}</span> : null)
+  // 「エラー 3件」：最後の PDF を、直すところのエラーを残したまま作った（ポインタを重ねると中身。依頼者の選択 2026-12-07 案1）
+  const note = (s: CheckStudent) =>
+    s.note && s.note !== 'PDF まだ' ? (
+      <span className={`ck-warn ${/^(書き換え|並び|エラー )/.test(s.note) ? 'red' : 'gray'}`} title={s.noteDetail || undefined}>
+        {s.note}
+      </span>
+    ) : null
   const gtag = (g: string) => {
     const t = groupTone(g)
     return g ? (
@@ -700,6 +706,7 @@ export function CheckSection({ year, courses, me, adminUrl, admin, phone, notice
                 {myName && <div>・始まった回で、まだ済んでいない自分の担当：{leftCount(view, myName)}人</div>}
                 <div>・PDF をまだ出していない学生：{view.students.filter((s) => !s.pdf?.url).length}人</div>
                 <div>・最終提出のあとに書き換えた学生：{view.students.filter((s) => s.note.startsWith('書き換え')).length}人</div>
+                <div>・エラーを残したまま PDF を作った学生：{view.students.filter((s) => s.note.startsWith('エラー ')).length}人</div>
               </div>
             </div>
           </div>

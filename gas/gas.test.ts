@@ -19,6 +19,8 @@ interface CellFormat {
   wrap?: boolean
   /** 上の線（所属の境の太い線。null・なしは線なし） */
   borderTop?: string | null
+  /** セルのメモ */
+  note?: string
 }
 /** 守った範囲（Protection の簡易版） */
 interface FakeProtection {
@@ -191,6 +193,12 @@ class FakeSheet {
         for (let i = 0; i < numRows; i++) for (let j = 0; j < numCols; j++) this.put(row - 1 + i, col - 1 + j, this.written(values[i][j]))
         return range
       },
+      getNotes: () => Array.from({ length: numRows }, (_, i) => Array.from({ length: numCols }, (_, j) => this.fmtAt(row - 1 + i, col - 1 + j).note ?? '')),
+      setNotes: (notes: string[][]) => {
+        for (let i = 0; i < numRows; i++) for (let j = 0; j < numCols; j++) this.fmtAt(row - 1 + i, col - 1 + j).note = notes[i][j]
+        notesWritten += 1
+        return range
+      },
       getValue: () => this.cell(row - 1, col - 1),
       getValues: () => grid((v) => v),
       getFormulas: () => grid((v) => (typeof v === 'string' && v.startsWith('=') ? v : '')),
@@ -222,6 +230,8 @@ class FakeSpreadsheet {
 }
 
 let spreadsheet: FakeSpreadsheet
+/** セルのメモを書いた回数（変わったときだけ書くかを確かめる） */
+let notesWritten = 0
 /** 管理ページが作ったスプレッドシート（点検表。ID → スプレッドシート） */
 let books: Map<string, FakeSpreadsheet>
 /** スクリプト プロパティに書いた値（読み込み直しても残る） */
@@ -1716,7 +1726,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
   it('register：学生の名簿に入れる・直す（年度と学籍番号で1行）。形の正しくないもの・ほかの学生の学籍番号は断る。教職員の試しは別の行', () => {
     const a = setup()
     expect(register(a, 0)).toEqual({ ok: true })
-    expect(roster()[0]).toEqual(['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時'])
+    expect(roster()[0]).toEqual(['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー'])
     expect(rosterOf(0).slice(0, 8)).toEqual([2026, FILM.id, '00ZZ0100', '青木', '美咲', 'アオキ', 'ミサキ', ''])
     expect(rosterOf(0)[11]).toBeInstanceOf(Date)
     // 直す：同じ行（「wu」＋学籍番号のアドレスも同じ学生）
@@ -1815,7 +1825,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     admin().ensureCheckSheet(2026, FILM.id)
     // 前の版で作った点検表のふり：1行目は前の文・灰色の小さな字、見た目の決まりは前の版（v2）
     tab().getRange(1, 1).setValue(OLD_TOP_NOTE).setFontSize(9).setFontColor('#7a8088').setFontWeight(null).setBackground(null)
-    for (const k of [...stored.keys()].filter((k) => k.startsWith('checkLayout:'))) stored.set(k, stored.get(k)!.replace('{"v":8', '{"v":3'))
+    for (const k of [...stored.keys()].filter((k) => k.startsWith('checkLayout:'))) stored.set(k, stored.get(k)!.replace('{"v":9', '{"v":3'))
     admin().syncCheckSheets()
     expect(tab().rows[0][0]).toBe(TOP_NOTE)
     expect(tab().fmtAt(0, 0)).toMatchObject({ fontSize: 12, color: '#5c3b00', bold: true, background: '#fff1c2' })
@@ -1874,6 +1884,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     expect(rule('contains', '予定')).toMatchObject({ color: '#a0a5ad' })
     expect(rule('contains', '予定')!.ranges.map((r) => r.col)).toEqual([4, 5, 6, 7, 8])
     expect(rule('startsWith', '書き換え')).toMatchObject({ color: '#c5221f' })
+    expect(rule('startsWith', 'エラー ')).toMatchObject({ color: '#c5221f', bold: true })
     expect(rule('equal', '並びが崩れています')).toMatchObject({ color: '#c5221f' })
     expect(rule('equal', 'PDF まだ')).toMatchObject({ color: '#80868b' })
     // 守り：案内の行のはじめの3列・ツールの列（番号・氏名・最新 PDF・知らせ・学籍番号・記録の2列。見出しから下まで）・✓ の列の見出しだけ。
@@ -2280,6 +2291,46 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     expect(s.cells.知らせ).toBe('')
     expect(post(a, { action: 'pdfCopy', token: tokenOf('sensei@example.ac.jp'), year: 2026, courseId: FILM.id, studentId: '', name: '見本　花子', pdf })).toEqual({ ok: true })
     expect(roster()).toHaveLength(2)
+  })
+
+  it('エラーを残したまま作った PDF の控え：名簿の「PDF のエラー」に書き、点検表の「知らせ」は「エラー 3件」（赤）、セルのメモと管理ページの画面に中身。直した PDF を送ると消える', () => {
+    const a = setup()
+    const pdf = Buffer.from('%PDF-1.4\n1\n%%EOF').toString('base64')
+    const send = (patch: Record<string, unknown>) => post(a, { action: 'pdfCopy', token: tokenOf(mailOf(0)), year: 2026, courseId: FILM.id, studentId: idOf(0), name: '青木　美咲', pdf, ...patch })
+    // 改行は空白に、名前は20まで・100字まで
+    const errors = ['本文：大見出しが入力されていない（2か所）', '表紙：サブタイトル\nが入っていない', ...Array.from({ length: 25 }, (_, i) => `本文：指摘${i}${'あ'.repeat(120)}`)]
+    expect(send({ errorCount: 3, errors })).toEqual({ ok: true })
+    expect(roster()[0][14]).toBe('PDF のエラー')
+    const lines = String(rosterOf(0)[14]).split('\n')
+    expect(lines.slice(0, 3)).toEqual(['3', '本文：大見出しが入力されていない（2か所）', '表紙：サブタイトル が入っていない'])
+    expect(lines).toHaveLength(21)
+    expect(lines.every((t) => t.length <= 100)).toBe(true)
+    // 点検表：「エラー 3件」（赤の決まり）と、セルのメモ
+    admin().ensureCheckSheet(2026, FILM.id)
+    const s = sheetStudents()[idOf(0)]
+    expect(s.cells.知らせ).toBe('エラー 3件')
+    const memo = tab().fmtAt(s.row, s.col('知らせ')).note ?? ''
+    expect(memo.split('\n').slice(0, 3)).toEqual([`${md(rosterOf(0)[9] as Date)} に作った PDF に残っていたエラー`, '・本文：大見出しが入力されていない（2か所）', '・表紙：サブタイトル が入っていない'])
+    expect(tab().rules.find((r) => r.when === 'startsWith' && r.text === 'エラー ')).toMatchObject({ color: '#c5221f' })
+    // 管理ページの点検表の画面：同じ知らせと、ポインタを重ねると出る中身
+    const view = admin().refreshCheckView(2026, FILM.id).students.find((x: { key: string }) => x.key === idOf(0))
+    expect(view).toMatchObject({ note: 'エラー 3件', noteDetail: memo })
+    // 変わらなければ、メモは書き直さない
+    notesWritten = 0
+    admin().syncCheckSheets()
+    expect(notesWritten).toBe(0)
+    // エラーのない PDF（前の版のツール：数がない も同じ）を送ると、消える
+    expect(send({ errorCount: 0, errors: [] })).toEqual({ ok: true })
+    expect(rosterOf(0)[14]).toBe('')
+    admin().syncCheckSheets()
+    expect(sheetStudents()[idOf(0)].cells.知らせ).toBe('')
+    expect(tab().fmtAt(s.row, s.col('知らせ')).note ?? '').toBe('')
+    expect(send({ errorCount: 2, errors: ['本文：x'] })).toEqual({ ok: true })
+    expect(send({})).toEqual({ ok: true })
+    expect(rosterOf(0)[14]).toBe('')
+    // 形の正しくないエラーの数は、ないものとする（PDF の控えは断らない）
+    expect(send({ errorCount: 'many', errors: 'x' })).toEqual({ ok: true })
+    expect(rosterOf(0)[14]).toBe('')
   })
 
   it('先生の許可は、先生も保存できる（変更履歴に残す）。両方切ると項目ごと消す。形が正しくなければ保存しない。管理者は年度の設定ごと', () => {

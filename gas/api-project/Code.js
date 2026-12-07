@@ -247,7 +247,7 @@ function pdfCopy_(request) {
   // 学生の名簿にも、最後に送った PDF の控えを書く（点検表の「最新 PDF」。docs/設計_許可の仕組み.md）。
   // 名簿に書けなくても、PDF の控えは置けているので ok を返す（くわしいことは、ここの記録にだけ）
   try {
-    notePdfInRoster_(year, accountId || 'staff:' + email, !accountId, course ? course.id : '', name, fileId)
+    notePdfInRoster_(year, accountId || 'staff:' + email, !accountId, course ? course.id : '', name, fileId, pdfErrorsText_(request))
   } catch (err) {
     console.error('名簿に PDF の控えを書けませんでした：' + String(err && err.message ? err.message : err))
   }
@@ -564,14 +564,18 @@ function errorLog_(request) {
 
 const SHEET_ROSTER = '学生の名簿'
 /** 学生の名簿の列（管理ページ gas/admin-project/Code.js の ROSTER_HEADER と同じ）。年度と学籍番号で1行 */
-const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時']
+const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー']
 /** 名簿の列の番号（0 から。管理ページの ROSTER と同じ） */
 /**
  * group：所属（制作グループなど。依頼者の選択 2026-11-09 mockups/v119）。groupAt：所属を決めた日時（ISO の文字。学生が選んだ・先生が直した）。
  * 学生も先生も所属を直せるので、新しく決めた方を使う（学生の別の端末から、先生が直す前の所属を送ってきても、上書きしない）。
  * 前の名簿にはない列なので、いちばん右に足した
  */
-const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13 }
+/**
+ * pdfErrors：最後に送った PDF を作ったときに残っていた「直すところ」のエラー（1行目が数、2行目から指摘の名前。なければ空）。
+ * 点検表の「知らせ」の「エラー 3件」と、そのセルのメモ（依頼者の選択 2026-12-07 案1）。前の名簿にはない列なので、いちばん右に足した
+ */
+const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13, pdfErrors: 14 }
 /** 管理ページが作った点検表の一覧（年度・コース・スプレッドシートの ID） */
 const SHEET_CHECK_SHEETS = '点検表'
 /** 点検表の中のシートの名前（なければ、いちばん左のシート） */
@@ -771,7 +775,7 @@ function register_(request) {
  * PDF の控えを置いたあと、名簿の「PDF の ID・日時」を書く（行がなければ作る：コースと、氏名を姓・名に分けて）。
  * 教職員の試し（staff）は、名簿にない（register していない）なら書かない（点検表に試しの行を増やさない）
  */
-function notePdfInRoster_(year, key, staff, courseId, name, fileId) {
+function notePdfInRoster_(year, key, staff, courseId, name, fileId, errorsText) {
   if (!fileId) return
   withLock_(() => {
     const sheet = sheetWithHeader_(SHEET_ROSTER, ROSTER_HEADER)
@@ -780,6 +784,7 @@ function notePdfInRoster_(year, key, staff, courseId, name, fileId) {
     if (found) {
       sheet.getRange(found.index, ROSTER.pdfId + 1, 1, 2).setValues([[text_(fileId), now]])
       sheet.getRange(found.index, ROSTER.updatedAt + 1).setValue(now)
+      sheet.getRange(found.index, ROSTER.pdfErrors + 1).setValue(text_(errorsText))
       return
     }
     if (staff || !courseId) return
@@ -791,8 +796,23 @@ function notePdfInRoster_(year, key, staff, courseId, name, fileId) {
     row[ROSTER.pdfId] = text_(fileId)
     row[ROSTER.pdfAt] = now
     row[ROSTER.updatedAt] = now
+    row[ROSTER.pdfErrors] = text_(errorsText)
     sheet.appendRow(row)
   })
+}
+
+/**
+ * PDF を作ったときに残っていたエラー（学生のツールの errorCount・errors）を、名簿の「PDF のエラー」に書く形にする：1行目が数、2行目から指摘の名前（20まで・1つ100字まで）。
+ * エラーがない・前の版のツールから送られた（数がない）・形が正しくないときは ''（PDF の控えは断らない）
+ */
+function pdfErrorsText_(request) {
+  const count = Number(request.errorCount)
+  if (!Number.isInteger(count) || count <= 0 || count > 9999) return ''
+  const items = (Array.isArray(request.errors) ? request.errors : [])
+    .filter((t) => typeof t === 'string' && t.trim())
+    .slice(0, 20)
+    .map((t) => t.replace(/[\r\n]+/g, ' ').trim().slice(0, 100))
+  return [String(count)].concat(items).join('\n')
 }
 
 /** 管理ページが作った、その年度・コースの点検表の ID（まだなければ ''） */

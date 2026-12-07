@@ -1116,13 +1116,15 @@ function sendFeedbackMail_(item, status, reply) {
 
 const SHEET_ROSTER = '学生の名簿'
 /** 学生の名簿の列（配信の窓口 gas/api-project/Code.js の ROSTER_HEADER と同じ）。年度と学籍番号で1行 */
-const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時']
+const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー']
 /** 名簿の列の番号（0 から） */
 /**
  * group：所属（制作グループなど。依頼者の選択 2026-11-09 mockups/v119）。groupAt：所属を決めた日時（ISO の文字。学生が選んだ・先生が直した。
- * 新しく決めた方を使う：配信の窓口の register_）。前の名簿にはない列なので、いちばん右に足した
+ * 新しく決めた方を使う：配信の窓口の register_）。前の名簿にはない列なので、いちばん右に足した。
+ * pdfErrors：最後に送った PDF を作ったときに残っていた「直すところ」のエラー（1行目が数、2行目から指摘の名前。なければ空。配信の窓口の pdfErrorsText_）。
+ * 点検表の「知らせ」の「エラー 3件」と、そのセルのメモ（依頼者の選択 2026-12-07 案1）
  */
-const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13 }
+const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13, pdfErrors: 14 }
 /** コースごとの点検表の一覧（年度・コース・スプレッドシートの ID。配信の窓口が読む） */
 const SHEET_CHECK_SHEETS = '点検表'
 const CHECK_SHEETS_HEADER = ['年度', 'コース', 'スプレッドシートの ID']
@@ -1437,7 +1439,9 @@ function recordOf_(value) {
 }
 
 /**
- * 点検表の「知らせ」：最終提出可の ✓ のあとに書き換えた → 「書き換え 1/14」（赤）。PDF をまだ送っていない → 「PDF まだ」（灰色）
+ * 点検表の「知らせ」：最終提出可の ✓ のあとに書き換えた → 「書き換え 1/14」（赤）。
+ * 最後の PDF を、「直すところ」のエラーを残したまま作った → 「エラー 3件」（赤。中身はセルのメモ：pdfErrorsMemo_。依頼者の選択 2026-12-07 案1）。
+ * PDF をまだ送っていない → 「PDF まだ」（灰色）
  */
 function noteOf_(student, finalOk, finalRecord) {
   const touched = dateOf_(student.touchedAt)
@@ -1445,7 +1449,31 @@ function noteOf_(student, finalOk, finalRecord) {
     const record = recordOf_(finalRecord)
     if (!record.at || new Date(record.at).getTime() < touched.getTime()) return '書き換え ' + monthDay_(touched)
   }
-  return student.pdfId ? '' : 'PDF まだ'
+  if (!student.pdfId) return 'PDF まだ'
+  const errors = pdfErrorsOf_(student.pdfErrors)
+  return errors.count ? PDF_ERRORS_NOTE + errors.count + '件' : ''
+}
+
+/** 「知らせ」の、エラーを残したまま作った PDF の書き出し（「エラー 3件」） */
+const PDF_ERRORS_NOTE = 'エラー '
+
+/** 名簿の「PDF のエラー」（1行目が数、2行目から指摘の名前）を読む。なければ { count: 0, items: [] } */
+function pdfErrorsOf_(text) {
+  const lines = String(text || '').split('\n')
+  const count = Number(lines[0])
+  if (!Number.isInteger(count) || count <= 0) return { count: 0, items: [] }
+  return { count: count, items: lines.slice(1).filter((t) => t.trim()) }
+}
+
+/**
+ * 「エラー 3件」のセルのメモ・管理ページの点検表の画面で、ポインタを重ねると出る中身：
+ * 「12/7 に作った PDF に残っていたエラー」と、指摘の名前（「・本文：大見出しが入力されていない（2か所）」）。エラーがなければ ''
+ */
+function pdfErrorsMemo_(student) {
+  const errors = pdfErrorsOf_(student.pdfErrors)
+  if (!errors.count) return ''
+  const at = dateOf_(student.pdfAt)
+  return [(at ? monthDay_(at) + ' に' : '') + '作った PDF に残っていたエラー'].concat(errors.items.map((t) => '・' + t)).join('\n')
 }
 
 /** 「最新 PDF」のセル（押すとドライブの PDF。字は送った日の「月/日」） */
@@ -1554,6 +1582,7 @@ function readRoster_(book) {
         pdfAt: r[ROSTER.pdfAt],
         touchedAt: r[ROSTER.touchedAt],
         group: s(r[ROSTER.group]),
+        pdfErrors: s(r[ROSTER.pdfErrors]),
       }
     })
   return Object.keys(byKey).map((k) => byKey[k])
@@ -2104,12 +2133,22 @@ function syncCheckSheet_(entry, course, roster) {
         hi = r
       })
       if (lo >= 0) sheet.getRange(h + 2 + lo, x.col + 1, hi - lo + 1, 1).setValues(column.slice(lo, hi + 1).map((v) => [writeValue_(x.kind, v)]))
+      // 「知らせ」の「エラー 3件」：セルのメモに、残っていたエラーの中身（ほかの知らせ・学生のいない行は、メモなし）。変わったときだけ書く
+      if (x.kind === 'note' && rows > 0) {
+        const memos = column.map((v, r) => {
+          const s = r < layout.perBlock ? students[bi * layout.perBlock + r] : null
+          return s && String(v).indexOf(PDF_ERRORS_NOTE) === 0 ? pdfErrorsMemo_(s) : ''
+        })
+        const range = sheet.getRange(h + 2, x.col + 1, rows, 1)
+        const now = range.getNotes()
+        if (memos.some((m, r) => m !== String((now[r] && now[r][0]) || ''))) range.setNotes(memos.map((m) => [m]))
+      }
     })
   })
 
   // 見た目と守り（並べ方・人数・見出し・先生が変わったときだけ）
   const props = PropertiesService.getScriptProperties()
-  // v：見た目の決まりを変えたら上げる（今ある点検表も、次に写すときに1回だけ整え直す。3：案内の行を黄色の帯に 2026-11-07。4：帯を文字の終わりの先まで。5：見出しを役目ごとの色に・氏名を折り返す。6：案内を2行に。7：1人目の先生の色を薄赤に）
+  // v：見た目の決まりを変えたら上げる（今ある点検表も、次に写すときに1回だけ整え直す。3：案内の行を黄色の帯に 2026-11-07。4：帯を文字の終わりの先まで。5：見出しを役目ごとの色に・氏名を折り返す。6：案内を2行に。7：1人目の先生の色を薄赤に。9：「エラー 3件」を赤に 2026-12-07）
   // 所属の境（段ごと、所属が前の行と変わる行。0 から）。境には太い線を引く
   const edges = blocks.slice(0, layout.blocks).map((b, bi) => {
     const out = []
@@ -2130,7 +2169,7 @@ function syncCheckSheet_(entry, course, roster) {
     }
     return out
   })
-  const signature = JSON.stringify({ v: 8, top: h, layout: layout, heads: blocks.slice(0, layout.blocks).map((b) => blockColumns_(header, b).map((x) => x.name)), surnames: surnames, edges: edges, tones: tones })
+  const signature = JSON.stringify({ v: 9, top: h, layout: layout, heads: blocks.slice(0, layout.blocks).map((b) => blockColumns_(header, b).map((x) => x.name)), surnames: surnames, edges: edges, tones: tones })
   if (props.getProperty('checkLayout:' + entry.id) !== signature) {
     formatCheckSheet_(sheet, h, header, blocks, layout, surnames, rows, fresh, edges, tones)
     props.setProperty('checkLayout:' + entry.id, signature)
@@ -2377,6 +2416,7 @@ function formatCheckSheet_(sheet, h, header, blocks, layout, surnames, rows, fre
   if (noteRanges.length) {
     rules.push(rule().whenTextStartsWith('書き換え').setFontColor(CHECK_COLORS.warnInk).setBackground(CHECK_COLORS.warnBg).setBold(true).setRanges(noteRanges).build())
     rules.push(rule().whenTextEqualTo(BROKEN_NOTE).setFontColor(CHECK_COLORS.warnInk).setBackground(CHECK_COLORS.warnBg).setBold(true).setRanges(noteRanges).build())
+    rules.push(rule().whenTextStartsWith(PDF_ERRORS_NOTE).setFontColor(CHECK_COLORS.warnInk).setBackground(CHECK_COLORS.warnBg).setBold(true).setRanges(noteRanges).build())
     rules.push(rule().whenTextEqualTo('PDF まだ').setFontColor(CHECK_COLORS.dimInk).setRanges(noteRanges).build())
   }
   sheet.setConditionalFormatRules(rules)
@@ -2749,6 +2789,8 @@ function getCheckView(year, courseId) {
         group: s.group || '',
         pdf: row ? row.pdf : s.pdfId && /^[\w-]+$/.test(s.pdfId) ? { url: 'https://drive.google.com/file/d/' + s.pdfId + '/view', label: pdfAt ? monthDay_(pdfAt) : 'PDF' } : null,
         note: row ? row.note : PENDING_NOTE,
+        // 「エラー 3件」のとき、ポインタを重ねると出る中身（点検表のセルのメモと同じ）
+        noteDetail: row && row.note.indexOf(PDF_ERRORS_NOTE) === 0 ? pdfErrorsMemo_(s) : '',
         rounds: row ? row.rounds : labels.map(() => ({ teacher: '', state: '' })),
         abstractOk: row ? row.abstractOk : false,
         finalOk: row ? row.finalOk : false,
