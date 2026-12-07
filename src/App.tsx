@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { courseGroups, currentConfig, findCourse, needsGroup, usesSubtitle, type YearConfig } from './config'
 import { loadYearConfig, sameConfig, startConfigLoad, type ConfigSource } from './config/remote'
 import { ReportEditor, type EditorSnapshot } from './editor/reportEditor'
-import { DriveError, preloadGis } from './drive/driveApi'
+import { DriveError, preloadGis, signInReady } from './drive/driveApi'
 import { DriveSync, hasContent, type DriveState, type RemoteCopy, type Resolution } from './drive/driveSync'
 import { studentIdFromEmail } from './model/account'
 import { backupFileName, createBackup, readBackup } from './model/backup'
@@ -144,13 +144,17 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 /**
  * ログインできなかった（ログインのあと、ドライブの原稿を確かめられなかったときも）：管理用のシート「エラーの記録」に残す。
  * 画面に出して受け止めたエラーは、ふつうのエラーと違って自動では届かないため（スマホで最初のログインができない学生 2026-12-07）。
- * 「くわしく」には、Google の返事とブラウザの名前（アプリの中の画面かが分かる）を入れる。アドレスは伏せる
+ * 「くわしく」には、Google の返事とブラウザの名前（アプリの中の画面かが分かる）、開いてから押すまでの秒数を入れる。アドレスは伏せる。
+ * ログインの窓を開けなかったとき（iPhone の Safari 2026-12-07）の原因を分けるため、押したときに Google のログインの部品を読み込み終えていたか
+ * （ready。読み込み前だと、読み込みを待ってから窓を開くので、ブラウザが止めることがある）も書く
  */
-const reportLoginProblem = (step: 'ログイン' | 'ログインのあと', e: unknown) => {
+const reportLoginProblem = (step: '開いたときのログイン' | 'ログインし直し' | 'ログインのあと', e: unknown, ready?: boolean) => {
   const hide = (s: string) => s.replace(/[^\s（）()<>]+@[^\s（）()<>]+/g, '（アドレス）')
   const code = e instanceof DriveError ? e.code : 'other'
   const raw = e instanceof DriveError ? e.raw : e instanceof Error ? (e.stack ?? '') : ''
-  reportProblem(hide(`${step}でつまずいた（${code}）：${errorText(e)}`), hide(`${raw}\n${navigator.userAgent}`))
+  const parts = ready === undefined ? '' : `・Google の部品は${ready ? '読み込み済み' : '読み込み前'}`
+  const since = `開いてから ${Math.round(performance.now() / 1000)} 秒`
+  reportProblem(hide(`${step}でつまずいた（${code}${parts}）：${errorText(e)}`), hide(`${raw}\n${since}\n${navigator.userAgent}`))
 }
 
 /**
@@ -803,6 +807,7 @@ export default function App() {
   /** ログインのボタン（Google の窓は、押した処理の中ですぐ開く） */
   const onGateLogin = (chooseAccount = false) => {
     if (!drive) return
+    const ready = signInReady()
     setGate({ kind: 'signing' })
     drive.login({ chooseAccount }).then(
       () => {
@@ -811,7 +816,7 @@ export default function App() {
         else setGate({ kind: 'loading' })
       },
       (e) => {
-        reportLoginProblem('ログイン', e)
+        reportLoginProblem('開いたときのログイン', e, ready)
         setGate({ kind: 'error', message: errorText(e) })
       },
     )
@@ -820,13 +825,14 @@ export default function App() {
   /** 書いている途中で許可が切れたとき：ログインし直す */
   const onRelogin = () => {
     if (!drive) return
+    const ready = signInReady()
     setDriveBusy(true)
     setReloginError(null)
     drive.login().then(
       () => setDriveBusy(false),
       (e) => {
         setDriveBusy(false)
-        reportLoginProblem('ログイン', e)
+        reportLoginProblem('ログインし直し', e, ready)
         setReloginError(errorText(e))
       },
     )

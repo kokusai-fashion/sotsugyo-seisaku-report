@@ -152,8 +152,16 @@ export async function routeGoogle(page, drive, config) {
     if (url.startsWith('https://accounts.google.com/gsi/client')) return request.respond({ status: 200, contentType: 'text/javascript', body: FAKE_GIS })
     if (url.startsWith('https://www.googleapis.com/')) {
       if (request.method() === 'OPTIONS') return request.respond({ status: 204, headers: CORS })
-      const body = request.hasPostData() ? ((await request.fetchPostData()) ?? '') : ''
-      const [status, data, type] = await drive.answer(request.method(), url, request.headers(), body)
+      // 試しを終えて画面を閉じている途中の呼び出しは、中身が読めないことがある。答えられなくても、試しの全体は止めない
+      let answer
+      try {
+        const body = request.hasPostData() ? ((await request.fetchPostData()) ?? '') : ''
+        answer = await drive.answer(request.method(), url, request.headers(), body)
+      } catch (e) {
+        console.log(`偽物のドライブ：答えられませんでした（${request.method()} ${url.slice(0, 80)}）：${e.message}`)
+        return request.respond({ status: 500, headers: CORS, contentType: 'application/json', body: '{}' }).catch(() => {})
+      }
+      const [status, data, type] = answer
       return request.respond({
         status,
         headers: CORS,
