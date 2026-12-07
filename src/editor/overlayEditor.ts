@@ -1722,6 +1722,9 @@ export class OverlayEditor {
    * 変える範囲は、ブラウザが変えようとした範囲（getTargetRanges。図表の参照の途中なども、ブラウザと同じ）
    */
   private onBeforeInput(e: InputEvent): void {
+    // iPhone・iPad（Safari の仕組み）は、insertCellBreak の文字の入れ方（execCommand）でも、改行の入力の知らせを出す。それはブラウザに任せる
+    // （止めて、また insertCellBreak を呼んでいたので、きりなく呼び続けて止まっていた：エラーの記録 2026-11-15・12-06）
+    if (this.cellBreaking) return
     // 表のセル：改行の入力（Enter・Shift+Enter のキーと、Android の文字入力の、キーの知らせのない改行）は、セルの中の改行にする（書き終えない）
     if (this.target?.kind === 'cell' && !this.composingNow && !e.isComposing && (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak')) {
       e.preventDefault()
@@ -2019,8 +2022,17 @@ export class OverlayEditor {
    * セルは紙面と同じ組み方では書かない（typeset ではない）ので、書く欄の中身から字を読む（get text）
    */
   private insertCellBreak(): void {
-    document.execCommand('insertText', false, '\n')
+    if (this.cellBreaking) return
+    this.cellBreaking = true
+    try {
+      document.execCommand('insertText', false, '\n')
+    } finally {
+      this.cellBreaking = false
+    }
   }
+
+  /** 表のセルに改行を入れている途中（insertCellBreak）か */
+  private cellBreaking = false
 
   /**
    * スマホのキーボードの上の道具の「戻す」：書く欄の中で書いた文字を戻す（戻すものがなければ false）。
