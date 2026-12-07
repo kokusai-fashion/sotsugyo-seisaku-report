@@ -11,11 +11,11 @@ import { chapterNotStarted } from '../editor/reportOps'
 import { chapterLabel } from '../layout/bodyHtml'
 import { skippedPages } from '../pdf/exportPages'
 import { Spinner } from './Busy'
-import { checkSummary, goToTarget } from './checkSummary'
+import { checkSummary, goToTarget, pdfErrorsOfFixes } from './checkSummary'
 import { Modal } from './dialogs'
 import { Icon } from './icons'
 import { AREA_LABELS } from './labels'
-import { pdfErrorsOf, type PdfErrors } from '../drive/pdfCopy'
+import type { PdfErrors } from '../drive/pdfCopy'
 import type { DrivePdfState } from './useDrivePdf'
 import { Keep } from './keepPhrases'
 
@@ -281,7 +281,7 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
   const notYet = rows.filter((r) => r.state === 'todo')
   const left = fixes.length > 0 || notYet.length > 0
   // 残っているエラー（要確認は除く）。PDF の控えと一緒に送り、先生の点検表の「知らせ」に「エラー 3件」と出す（依頼者の選択 2026-12-07 案1）
-  const errors = pdfErrorsOf(fixes.filter((f) => f.severity === 'error').map((f) => `${AREA_LABELS[f.area]}：${f.title}`))
+  const errors = pdfErrorsOfFixes(fixes)
   const abstractWaiting = snap.report.abstract.started === false
   // まだ何も書いていない章（PDF に入れない。editor.pdfPages）。窓に名前を出す（提出のときに、章を書き忘れたまま気づかないことがないように）
   const notStarted = snap.report.body.flatMap((c, i) => (chapterNotStarted(c) ? [`${chapterLabel(i)}${c.title}`] : []))

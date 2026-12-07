@@ -1,6 +1,9 @@
 import type { YearConfig } from '../config'
 import { notYetCount, progressRows, splitFindings, type ProgressTarget } from '../checker/progress'
+import type { ReportFinding } from '../checker/reportChecks'
+import { pdfErrorsOf, type PdfErrors } from '../drive/pdfCopy'
 import type { EditorSnapshot, ReportEditor } from '../editor/reportEditor'
+import { AREA_LABELS } from './labels'
 
 /**
  * セルフチェックの指摘を分けたもの（mockups/v35 ① 案A。checker/progress.ts）：まだのところの行（rows）と数（notYet）、
@@ -13,6 +16,14 @@ export function checkSummary(snap: EditorSnapshot, config: YearConfig) {
   const { fixes } = splitFindings(snap.findings, ctx)
   const rows = progressRows(snap.findings, ctx, snap.pageChecksPending)
   return { rows, notYet: notYetCount(rows), fixes, errors: fixes.filter((f) => f.severity === 'error').length }
+}
+
+/**
+ * 直すところのうちのエラー（要確認は除く）を、PDF の控えに付ける形にする（「本文：…」。先生の点検表の「知らせ」に「エラー 3件」：
+ * 依頼者の選択 2026-12-07 案1）。「PDFを書き出す」の窓と、前に作った PDF のエラーをあとから送るとき（useCheckStatus）で使う
+ */
+export function pdfErrorsOfFixes(fixes: ReportFinding[]): PdfErrors {
+  return pdfErrorsOf(fixes.filter((f) => f.severity === 'error').map((f) => `${AREA_LABELS[f.area]}：${f.title}`))
 }
 
 /** まだのところの行を押したとき：その指摘の箇所へ（文字の欄なら書き始める）、またはそのページへ（右の欄と「PDFを書き出す」の窓の一覧） */

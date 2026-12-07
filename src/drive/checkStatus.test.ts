@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Course } from '../config'
 import type { Report } from '../model/types'
-import { abstractGateOf, finalGateOf, markText, readCheckRow, registerKey, registerPayload } from './checkStatus'
+import { abstractGateOf, finalGateOf, markText, readCheckRow, readLastPdf, registerKey, registerPayload, shouldBackfillPdfErrors } from './checkStatus'
 
 const course = (permission?: Course['permission']): Course => ({ id: 'c1', name: 'テスト', advisors: [], subtitleTemplate: '{input}', ...(permission ? { permission } : {}) })
 const status = (row: unknown) => ({ row: readCheckRow(row), at: '2027-01-14T00:00:00Z' })
@@ -64,5 +64,19 @@ describe('先生の許可の仕組み（点検表）', () => {
     expect(registerPayload('t', named)).toMatchObject({ group: '', groupAt: '' })
     expect(registerPayload('t', grouped)).toMatchObject({ group: '①班', groupAt: '2026-11-09T00:00:00.000Z' })
     expect(registerKey(grouped)).not.toBe(registerKey(named))
+  })
+
+  it('前に作った PDF のエラーをあとから送るのは、エラーの分からない PDF で、そのあと原稿を変えていないときだけ（依頼者の選択 2026-12-07）', () => {
+    expect(readLastPdf({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })).toEqual({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })
+    expect(readLastPdf({ at: '2026-12-01T10:00:00.000Z' })).toEqual({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })
+    for (const broken of [null, 'x', {}, { at: 3 }, { at: 'あした' }]) expect(readLastPdf(broken)).toBeNull()
+    const pdf = { at: '2026-12-01T10:00:00.000Z', errorsKnown: false }
+    expect(shouldBackfillPdfErrors(pdf, '2026-12-01T09:59:59.000Z')).toBe(true)
+    expect(shouldBackfillPdfErrors(pdf, '2026-12-01T10:00:00.000Z')).toBe(true)
+    // PDF のあとに書き換えた・もう分かっている・PDF がない・日時が読めない：送らない
+    expect(shouldBackfillPdfErrors(pdf, '2026-12-01T10:00:01.000Z')).toBe(false)
+    expect(shouldBackfillPdfErrors({ ...pdf, errorsKnown: true }, '2026-12-01T09:00:00.000Z')).toBe(false)
+    expect(shouldBackfillPdfErrors(null, '2026-12-01T09:00:00.000Z')).toBe(false)
+    expect(shouldBackfillPdfErrors(pdf, '')).toBe(false)
   })
 })

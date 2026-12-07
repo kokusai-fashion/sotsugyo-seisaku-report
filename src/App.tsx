@@ -18,6 +18,7 @@ import { nextPaint, useSlow } from './app/useBusy'
 import { BackupDialog, CourseChangeDialog, CourseMenu, ReferencesDialog } from './app/dialogs'
 import { NameDialog } from './app/NameForm'
 import { CheckCard } from './app/CheckCard'
+import { checkSummary, pdfErrorsOfFixes } from './app/checkSummary'
 import { useCheckStatus } from './app/useCheckStatus'
 import { abstractGateOf, finalGateOf } from './drive/checkStatus'
 import { nameParts, namePartsDone } from './model/personName'
@@ -1139,12 +1140,24 @@ export default function App() {
   const drivePdf = useDrivePdf(drive, !driveStopped)
   // 先生の許可の仕組み（点検表）：自分の行を読む・学生の名簿に入れる（ログインして使っているときだけ。docs/設計_許可の仕組み.md）
   // 先生が管理ページで直した所属を受け取る（そのコースに登録してある所属のときだけ。依頼者の選択 2026-11-09）
-  const checkStatus = useCheckStatus(drive, !!driveState?.email, !driveStopped, snap?.report ?? null, (group, at) => {
-    const r = editor?.getSnapshot().report
-    if (!editor || !r || !courseGroups(configRef.current, r.basicInfo.courseId).includes(group)) return
-    editor.setGroup(group, at)
-    editor.showNotice(`先生が、所属を「${group}」に直しました`)
-  })
+  // 前に作った PDF のエラーをあとから送るときの、今のエラー（紙面が組み上がって、ページの確かめが済むまでは null。依頼者の選択 2026-12-07）
+  const checkStatus = useCheckStatus(
+    drive,
+    !!driveState?.email,
+    !driveStopped,
+    snap?.report ?? null,
+    (group, at) => {
+      const r = editor?.getSnapshot().report
+      if (!editor || !r || !courseGroups(configRef.current, r.basicInfo.courseId).includes(group)) return
+      editor.setGroup(group, at)
+      editor.showNotice(`先生が、所属を「${group}」に直しました`)
+    },
+    () => {
+      const s = editor?.getSnapshot()
+      if (!s?.layout || s.rendering || s.pageChecksPending) return null
+      return pdfErrorsOfFixes(checkSummary(s, configRef.current).fixes)
+    },
+  )
   const myCourse = snap ? findCourse(config, snap.report.basicInfo.courseId) : undefined
   const finalGate = snap ? finalGateOf(myCourse, checkStatus.status, snap.report.updatedAt) : ({ kind: 'off' } as const)
   // 抄録の欄の案内（許可を待つ・許可が出た）を、紙面に伝える

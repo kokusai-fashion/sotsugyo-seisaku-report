@@ -270,6 +270,38 @@ await withEdge(async (browser) => {
       JSON.stringify({ errorCount: errCopy.errorCount, errors: errCopy.errors, shownErrors }),
     )
     await pc.page.click('.modal .close')
+    // 前に作った PDF のエラーを、あとから送る（2026-12-07 より前のツールで作った PDF は、名簿にエラーが書いていない。依頼者の選択 2026-12-07）。
+    // その PDF のあと原稿を変えていなければ、開き直したときに今のエラーを送る（書き出し・開き直しで、原稿の最後の変更の日時が進まないことも、ここで分かる）
+    {
+      const pdfAt = drive.pdfCopies.at(-1)?.receivedAt
+      const backfills = () => drive.apiPosts.filter((p) => p.action === 'pdfErrors')
+      const asked = () => drive.apiPosts.filter((p) => p.action === 'checkStatus').length
+      const reopen = async () => {
+        await pc.page.reload({ waitUntil: 'networkidle0' })
+        await editorReady(pc.page)
+        await gateClosed(pc.page)
+      }
+      const before = backfills().length
+      // 原稿を変えたあと（PDF の日時が、最後の変更より前）：送らない
+      drive.lastPdf = { at: '2026-01-01T00:00:00.000Z', errorsKnown: false }
+      let n = asked()
+      await reopen()
+      await until(() => asked() > n, 30000)
+      await sleep(6000)
+      const notSent = backfills().length === before
+      // 変えていない（PDF の日時が、最後の変更のあと）：送る
+      drive.lastPdf = { at: pdfAt, errorsKnown: false }
+      n = asked()
+      await reopen()
+      const sentBack = await until(() => backfills().length > before, 60000)
+      const back = backfills().at(-1) ?? {}
+      check(
+        '前に作った（エラーの分からない）PDF：そのあと原稿を変えていなければ、開き直したときに今のエラーを PDF の日時つきで送る。変えたあとの PDF なら送らない',
+        notSent && sentBack && backfills().length === before + 1 && back.pdfAt === pdfAt && back.studentId === '00ZZ901' && back.errorCount === 1 && back.errors?.[0]?.includes('「製作」ではなく「制作」'),
+        JSON.stringify({ notSent, pdfAt, back: { ...back, token: back.token ? '（許可）' : '' } }),
+      )
+      drive.lastPdf = null
+    }
     await pc.page.evaluate((body) => window.__editor.update((r) => ({ ...r, body: JSON.parse(body) })), bodyBefore)
     await setInfo(pc.page, { name: '文化　花子' })
     // 名前だけでなく、パソコンの原稿の最後の変更がドライブに届くまで待つ（「文化花子子」への名前の変更がまだ送られていないと、名前は前と同じで、

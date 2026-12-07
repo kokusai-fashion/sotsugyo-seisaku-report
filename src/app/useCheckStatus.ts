@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { postStudentApi, readCheckRow, registerKey, registerPayload, type CheckStatus } from '../drive/checkStatus'
+import { postStudentApi, readCheckRow, readLastPdf, registerKey, registerPayload, shouldBackfillPdfErrors, type CheckStatus } from '../drive/checkStatus'
+import type { PdfErrors } from '../drive/pdfCopy'
 import type { DriveSync } from '../drive/driveSync'
 import { scoped } from '../model/scope'
 import type { Report } from '../model/types'
@@ -18,6 +19,9 @@ const touchedKey = (report: Report) => scoped(`sotsugyo-seisaku-report-check-tou
 const whoOf = (report: Report | null) => (report ? `${report.fiscalYear}:${report.basicInfo.studentId.trim()}:${report.basicInfo.courseId}` : '')
 /** 学籍番号を打っている途中は聞かない（打ち終えて少し待ってから。見直しで分かった：前は1字ごとに窓口に聞いていた） */
 const SETTLE_MS = 1200
+/** 前の PDF のエラーをあとから送るとき、紙面の組み上がり（ページの確かめ）を待つ間隔と回数（2秒ごと、2分まで） */
+const ERRORS_WAIT_MS = 2000
+const ERRORS_TRIES = 60
 
 function readCache(report: Report): CheckStatus | null {
   try {
@@ -38,16 +42,29 @@ function readCache(report: Report): CheckStatus | null {
  * - 最終提出の許可のあとに原稿を書き換えたら、1日1回まで知らせる（点検表の「知らせ」に出る）
  * - 先生が管理ページで学生の所属を直したら、点検表の様子を聞いたときに受け取る（onGroup。名簿の所属が、原稿の所属より新しく決めたものなら。
  *   依頼者の選択 2026-11-09：学生が間違えて選んだときに、先生も直せる）
+ * - 名簿の最後の PDF に、残っていたエラーが書いていない（2026-12-07 より前のツールで作った）とき、その PDF のあと原稿を変えていなければ、
+ *   今のエラー（errorsNow。紙面が組み上がるまで待つ）を送る。先生の点検表に「エラー 3件」が出る（依頼者の選択 2026-12-07）。学生の画面には何も出さない
  * 答えはこの端末に覚えておく（つながらないときは前の答え）
  */
-export function useCheckStatus(drive: DriveSync | null, signedIn: boolean, enabled: boolean, report: Report | null, onGroup?: (group: string, at: string) => void) {
+export function useCheckStatus(
+  drive: DriveSync | null,
+  signedIn: boolean,
+  enabled: boolean,
+  report: Report | null,
+  onGroup?: (group: string, at: string) => void,
+  errorsNow?: () => PdfErrors | null,
+) {
   const [status, setStatus] = useState<CheckStatus | null>(() => (report ? readCache(report) : null))
   const reportRef = useRef(report)
   const onGroupRef = useRef(onGroup)
+  const errorsNowRef = useRef(errorsNow)
   useEffect(() => {
     reportRef.current = report
     onGroupRef.current = onGroup
+    errorsNowRef.current = errorsNow
   })
+  /** 前の PDF のエラーを送りかけた PDF（受け取った日時。開いている間に1回だけ） */
+  const backfilled = useRef(new Set<string>())
   /** 名簿へ送っている途中・書き換えの知らせを送っている途中（重ねて送らない） */
   const registering = useRef(false)
   const touching = useRef(false)
@@ -74,11 +91,34 @@ export function useCheckStatus(drive: DriveSync | null, signedIn: boolean, enabl
     if (!token) return null
     const asked = whoOf(r)
     try {
-      const answer = await postStudentApi<{ row?: unknown; group?: unknown; groupAt?: unknown; staff?: unknown }>(API_URL, { action: 'checkStatus', token: token.accessToken, year: r.fiscalYear, studentId: r.basicInfo.studentId.trim(), courseId: r.basicInfo.courseId })
+      const answer = await postStudentApi<{ row?: unknown; group?: unknown; groupAt?: unknown; staff?: unknown; pdf?: unknown }>(API_URL, { action: 'checkStatus', token: token.accessToken, year: r.fiscalYear, studentId: r.basicInfo.studentId.trim(), courseId: r.basicInfo.courseId })
       // 聞いている間に、学生・コースが変わった（アカウントを替えたなど）：前の学生の答えを使わない
       if (whoOf(reportRef.current) !== asked) return null
-      const next = { row: readCheckRow(answer.row), at: new Date().toISOString(), ...(answer.staff === true ? { staff: true } : {}) }
+      const next: CheckStatus = { row: readCheckRow(answer.row), at: new Date().toISOString(), ...(answer.staff === true ? { staff: true } : {}), pdf: readLastPdf(answer.pdf) }
       setStatus(next)
+      // 前の PDF のエラーが名簿にないとき：その PDF のあと原稿を変えていなければ、今のエラーを送る（開いている間に1回）
+      const last = next.pdf
+      if (last && shouldBackfillPdfErrors(last, reportRef.current?.updatedAt ?? '') && !backfilled.current.has(last.at)) {
+        backfilled.current.add(last.at)
+        void (async () => {
+          let errors: PdfErrors | null = null
+          for (let i = 0; i < ERRORS_TRIES && !errors; i++) {
+            errors = errorsNowRef.current?.() ?? null
+            if (!errors) await new Promise((done) => setTimeout(done, ERRORS_WAIT_MS))
+          }
+          const now = reportRef.current
+          // 待っている間に書き始めた・学生が変わった：送らない（今のエラーは、その PDF のときと違うかもしれない）
+          if (!errors || !now || whoOf(now) !== asked || !shouldBackfillPdfErrors(last, now.updatedAt)) return
+          try {
+            const again = await drive.copyToken()
+            if (!again) return
+            await postStudentApi(API_URL, { action: 'pdfErrors', token: again.accessToken, year: now.fiscalYear, studentId: now.basicInfo.studentId.trim(), pdfAt: last.at, errorCount: errors.count, errors: errors.items })
+            setStatus((s) => (s?.pdf?.at === last.at ? { ...s, pdf: { ...s.pdf, errorsKnown: true } } : s))
+          } catch (e) {
+            console.warn('前の PDF のエラーを送れませんでした：', e instanceof Error ? e.message : e)
+          }
+        })()
+      }
       // 名簿の所属が、原稿の所属より新しく決めたもの（先生が直した）なら受け取る
       const group = typeof answer.group === 'string' ? answer.group : ''
       const groupAt = typeof answer.groupAt === 'string' ? answer.groupAt : ''

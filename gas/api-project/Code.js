@@ -31,7 +31,8 @@
  * - register：学生がコースと氏名（姓・名・セイ・メイ）を入れた・変えた。管理用スプレッドシートのシート「学生の名簿」に入れる・直す
  * - checkStatus：コースの許可の切り替え（年度の設定）と、点検表の自分の行（回ごとの予定・済み、抄録許可・最終提出可）を返す
  * - touchAfterFinal：最終提出可のあとに原稿を書き換えた。名簿の「書き換え日時」と、点検表の「知らせ」に書く
- * - pdfCopy（前からある）：名簿にも、PDF の ID と日時を書く
+ * - pdfCopy（前からある）：名簿にも、PDF の ID と日時と、残っていたエラーを書く
+ * - pdfErrors：エラーの分からない前の PDF の、残っていたエラー（そのあと原稿を変えていないとき、ツールがあとから送る。依頼者の選択 2026-12-07）
  * どれも pdfCopy と同じログインの確かめ（学生のアカウントは、学籍番号がアカウントと同じであること）。
  * 教職員のアカウントで試したときは、学生の行を書き換えないよう「staff:アドレス」の行にする（点検表には載らない：依頼者の選択 2026-11-09。checkStatus は staff: true・許可を使わない形で返す）。
  * 点検表（コースごとのスプレッドシート）は、管理ページの仕掛け（gas/admin-project の syncCheckSheets）が名簿から作る。
@@ -172,10 +173,11 @@ function doPost(e) {
     else if (request.action === 'register') body = register_(request)
     else if (request.action === 'checkStatus') body = checkStatus_(request)
     else if (request.action === 'touchAfterFinal') body = touchAfterFinal_(request)
+    else if (request.action === 'pdfErrors') body = pdfErrors_(request)
     else body = { ok: false, error: '知らない操作です' }
   } catch (err) {
     // ドライブなどの思いがけないエラー：くわしいこと（フォルダの ID など）は返さず、ここの記録にだけ残す
-    const roster = ['register', 'checkStatus', 'touchAfterFinal'].indexOf(request && request.action) >= 0
+    const roster = ['register', 'checkStatus', 'touchAfterFinal', 'pdfErrors'].indexOf(request && request.action) >= 0
     console.error((roster ? '名簿・点検表を読み書きできませんでした：' : 'PDF の控えを保存できませんでした：') + String(err && err.message ? err.message : err))
     body = { ok: false, error: roster ? '名簿・点検表を読み書きできませんでした（スプレッドシートのエラー）' : 'PDF の控えを保存できませんでした（ドライブのエラー）' }
   }
@@ -803,11 +805,13 @@ function notePdfInRoster_(year, key, staff, courseId, name, fileId, errorsText) 
 
 /**
  * PDF を作ったときに残っていたエラー（学生のツールの errorCount・errors）を、名簿の「PDF のエラー」に書く形にする：1行目が数、2行目から指摘の名前（20まで・1つ100字まで）。
- * エラーがない・前の版のツールから送られた（数がない）・形が正しくないときは ''（PDF の控えは断らない）
+ * エラーがないときは '0'（分かっていて、ない）。前の版のツールから送られた（数がない）・形が正しくないときは ''（分からない。PDF の控えは断らない）。
+ * 分からない PDF は、学生が次にツールを開いたとき、そのあと原稿を変えていなければ、ツールがあとから送る（pdfErrors_。依頼者の選択 2026-12-07）
  */
 function pdfErrorsText_(request) {
-  const count = Number(request.errorCount)
-  if (!Number.isInteger(count) || count <= 0 || count > 9999) return ''
+  const count = typeof request.errorCount === 'number' ? request.errorCount : NaN
+  if (!Number.isInteger(count) || count < 0 || count > 9999) return ''
+  if (count === 0) return '0'
   const items = (Array.isArray(request.errors) ? request.errors : [])
     .filter((t) => typeof t === 'string' && t.trim())
     .slice(0, 20)
@@ -944,7 +948,45 @@ function checkStatus_(request) {
   // 氏名が名簿と違う行（並びが崩れた行）は、許可も回の記録も渡さない（row: null。次の写しで「並びが崩れています」と出る）。
   // 名簿の所属と、決めた日時も返す（先生が管理ページで直した所属を、学生のツールが受け取る：依頼者の選択 2026-11-09）
   const cell = (i) => (found ? String(found.values[i] === undefined || found.values[i] === null ? '' : found.values[i]).trim() : '')
-  return { ok: true, enabled: enabled, row: place && validPlace_(place, found.values, who.key) ? statusOf_(place) : null, group: cell(ROSTER.group), groupAt: cell(ROSTER.groupAt) }
+  return { ok: true, enabled: enabled, row: place && validPlace_(place, found.values, who.key) ? statusOf_(place) : null, group: cell(ROSTER.group), groupAt: cell(ROSTER.groupAt), pdf: lastPdfOf_(found) }
+}
+
+/**
+ * 名簿の、最後に送った PDF の控え：{ at（受け取った日時 ISO）, errorsKnown（残っていたエラーが書いてある） }。PDF がなければ null。
+ * ツールは、エラーの分からない PDF のあと原稿を変えていなければ、今のエラーを pdfErrors で送る（依頼者の選択 2026-12-07）
+ */
+function lastPdfOf_(found) {
+  if (!found || !String(found.values[ROSTER.pdfId] || '').trim()) return null
+  const at = found.values[ROSTER.pdfAt]
+  if (!(at instanceof Date) || isNaN(at.getTime())) return null
+  return { at: at.toISOString(), errorsKnown: String(found.values[ROSTER.pdfErrors] === undefined || found.values[ROSTER.pdfErrors] === null ? '' : found.values[ROSTER.pdfErrors]).trim() !== '' }
+}
+
+/**
+ * 学生のツールから届く（エラーの分からない前の PDF の、そのあと原稿を変えていないときの今のエラー。開いたときに1回）：
+ * { action: 'pdfErrors', token, year, studentId, pdfAt（checkStatus の pdf.at）, errorCount, errors }
+ * 名簿の最後の PDF がその PDF のまま（あとに別の PDF を送っていない）で、「PDF のエラー」がまだ空のときだけ書く。
+ * 点検表の「知らせ」の「エラー 3件」は、管理ページの仕掛けが次に写すときに出る（依頼者の選択 2026-12-07：前に作った PDF にも出す）
+ */
+function pdfErrors_(request) {
+  const year = String(request.year)
+  const atText = field_(request.pdfAt, 40)
+  const text = pdfErrorsText_(request)
+  if (!/^\d{4}$/.test(year) || !atText || !text) return { ok: false, error: '送られた内容の形が正しくありません' }
+  const pdfAt = new Date(atText)
+  if (isNaN(pdfAt.getTime())) return { ok: false, error: '送られた内容の形が正しくありません' }
+  const who = signedIn_(request, year)
+  if (!who.ok) return who
+  if (String(who.key).indexOf('staff:') === 0) return { ok: true, saved: false }
+  return withLock_(() => {
+    const roster = SpreadsheetApp.openById(sheetId_()).getSheetByName(SHEET_ROSTER)
+    const found = roster ? rosterRow_(roster, year, who.key) : null
+    const last = lastPdfOf_(found)
+    // 別の PDF をあとから送った・もう書いてある：書かない
+    if (!last || last.errorsKnown || Math.abs(new Date(last.at).getTime() - pdfAt.getTime()) > 1000) return { ok: true, saved: false }
+    roster.getRange(found.index, ROSTER.pdfErrors + 1).setValue(text_(text))
+    return { ok: true, saved: true }
+  })
 }
 
 /**

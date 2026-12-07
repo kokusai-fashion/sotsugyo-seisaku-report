@@ -9,6 +9,7 @@ import { nameParts, namePartsDone } from '../model/personName'
  * - register：学生の名簿に、コースと氏名（姓・名・ふりがな）を入れる。先生の点検表は、この名簿から作る
  * - checkStatus：自分の点検表の行（回ごとの先生と「済み・予定」、抄録の許可、最終提出の許可）を読む。ほかの学生のことは届かない
  * - touchAfterFinal：最終提出の許可のあとに、原稿を書き換えた（点検表の「知らせ」に出る）
+ * - pdfErrors：エラーの分からない前の PDF の、残っていたエラー（そのあと原稿を変えていないとき。点検表の「知らせ」に「エラー 3件」）
  */
 
 export type RoundState = 'done' | 'plan' | ''
@@ -36,6 +37,33 @@ export interface CheckStatus {
   staff?: boolean
   /** 窓口に聞いた時刻（ISO） */
   at: string
+  /**
+   * 名簿にある、最後に送った PDF の控え（at：窓口が受け取った日時 ISO。errorsKnown：そのときに残っていたエラーが名簿に書いてある）。
+   * エラーの分からない PDF（2026-12-07 より前のツールで作った）は、そのあと原稿を変えていなければ、今のエラーをあとから送る（useCheckStatus）
+   */
+  pdf?: LastPdf | null
+}
+export interface LastPdf {
+  at: string
+  errorsKnown: boolean
+}
+
+/** 窓口の答えの、最後に送った PDF の控え（形の崩れた答えは null） */
+export function readLastPdf(value: unknown): LastPdf | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  if (typeof v.at !== 'string' || Number.isNaN(new Date(v.at).getTime())) return null
+  return { at: v.at, errorsKnown: v.errorsKnown === true }
+}
+
+/**
+ * 前に作った PDF のエラーを、あとから送るか：エラーの分からない PDF で、そのあと原稿を変えていない（今のエラーが、その PDF のときと同じ）。
+ * 依頼者の選択 2026-12-07（2026-12-07 より前に作った PDF も、点検表に「エラー 3件」を出す。学生が次にツールを開いたとき）
+ */
+export function shouldBackfillPdfErrors(pdf: LastPdf | null | undefined, updatedAt: string): boolean {
+  if (!pdf || pdf.errorsKnown) return false
+  const edited = new Date(updatedAt).getTime()
+  return !Number.isNaN(edited) && edited <= new Date(pdf.at).getTime()
 }
 
 /** 窓口に送る。ok でなければ投げる（理由は error）。Google のログインの情報（cookie）は送らない */

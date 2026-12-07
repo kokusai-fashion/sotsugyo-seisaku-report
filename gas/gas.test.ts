@@ -1924,7 +1924,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     register(a, 0)
     register(a, 1)
     // 点検表がまだない：row は null
-    expect(status(a, 0)).toEqual({ ok: true, enabled: { abstract: false, final: false }, row: null, group: '', groupAt: '' })
+    expect(status(a, 0)).toEqual({ ok: true, enabled: { abstract: false, final: false }, row: null, group: '', groupAt: '', pdf: null })
     user = 'sensei@example.ac.jp'
     admin().saveTeacherEdits(2026, { permissions: { [FILM.id]: { abstract: true } } })
     admin().ensureCheckSheet(2026, FILM.id)
@@ -1951,10 +1951,11 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
       },
       group: '',
       groupAt: '',
+      pdf: null,
     })
     expect(status(a, 1).row).toMatchObject({ abstractOk: null, finalOk: null })
     // 名簿にない学生：row は null。ほかの学生の学籍番号では問い合わせられない
-    expect(status(a, 5)).toEqual({ ok: true, enabled: { abstract: false, final: false }, row: null, group: '', groupAt: '' })
+    expect(status(a, 5)).toEqual({ ok: true, enabled: { abstract: false, final: false }, row: null, group: '', groupAt: '', pdf: null })
     expect(post(a, { action: 'checkStatus', token: tokenOf(mailOf(0)), year: 2026, studentId: idOf(1) }).ok).toBe(false)
     // 先生が回の列を足した・名前を変えた（見出しのある列は、どれも回の列）
     const { h, header } = layoutOf()
@@ -2320,8 +2321,9 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     admin().syncCheckSheets()
     expect(notesWritten).toBe(0)
     // エラーのない PDF（前の版のツール：数がない も同じ）を送ると、消える
+    // エラーのない PDF は「0」（分かっていて、ない）。前の版のツール（数がない）・形の正しくない数は空（分からない）。どれも知らせは出ない
     expect(send({ errorCount: 0, errors: [] })).toEqual({ ok: true })
-    expect(rosterOf(0)[14]).toBe('')
+    expect(rosterOf(0)[14]).toBe('0')
     admin().syncCheckSheets()
     expect(sheetStudents()[idOf(0)].cells.知らせ).toBe('')
     expect(tab().fmtAt(s.row, s.col('知らせ')).note ?? '').toBe('')
@@ -2331,6 +2333,47 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     // 形の正しくないエラーの数は、ないものとする（PDF の控えは断らない）
     expect(send({ errorCount: 'many', errors: 'x' })).toEqual({ ok: true })
     expect(rosterOf(0)[14]).toBe('')
+    admin().syncCheckSheets()
+    expect(sheetStudents()[idOf(0)].cells.知らせ).toBe('')
+  })
+
+  it('エラーの分からない前の PDF（2026-12-07 より前のツール）：checkStatus が PDF の日時と「分からない」を返し、ツールがあとから送ったエラー（pdfErrors）を名簿に書く。別の PDF・もう分かっている・試しは書かない', () => {
+    const a = setup()
+    register(a, 0)
+    register(a, 1)
+    const pdf = Buffer.from('%PDF-1.4\n1\n%%EOF').toString('base64')
+    const sendPdf = (i: number, patch: Record<string, unknown> = {}) => post(a, { action: 'pdfCopy', token: tokenOf(mailOf(i)), year: 2026, courseId: FILM.id, studentId: idOf(i), name: nameOf(i), pdf, ...patch })
+    const backfill = (i: number, pdfAt: unknown, patch: Record<string, unknown> = {}) =>
+      post(a, { action: 'pdfErrors', token: tokenOf(mailOf(i)), year: 2026, studentId: idOf(i), pdfAt, errorCount: 2, errors: ['本文：「製作」ではなく「制作」で統一する', '表紙：サブタイトルが入っていない'], ...patch })
+    // PDF がまだない：pdf は null。送っても書かない
+    expect(status(a, 0).pdf).toBeNull()
+    expect(backfill(0, new Date().toISOString())).toEqual({ ok: true, saved: false })
+    // 前の版のツールで作った PDF（数がない）：分からない
+    sendPdf(0)
+    const last = status(a, 0).pdf
+    expect(last).toEqual({ at: (rosterOf(0)[9] as Date).toISOString(), errorsKnown: false })
+    // 別の PDF の日時・形の正しくない中身は書かない
+    expect(backfill(0, '2026-01-01T00:00:00.000Z')).toEqual({ ok: true, saved: false })
+    expect(backfill(0, last.at, { errorCount: 'x' }).ok).toBe(false)
+    expect(backfill(0, 'あした').ok).toBe(false)
+    expect(rosterOf(0)[14]).toBe('')
+    // その PDF の日時なら書く → 点検表に「エラー 2件」とメモ
+    expect(backfill(0, last.at)).toEqual({ ok: true, saved: true })
+    expect(rosterOf(0)[14]).toBe('2\n本文：「製作」ではなく「制作」で統一する\n表紙：サブタイトルが入っていない')
+    expect(status(a, 0).pdf).toEqual({ at: last.at, errorsKnown: true })
+    admin().ensureCheckSheet(2026, FILM.id)
+    const s = sheetStudents()[idOf(0)]
+    expect(s.cells.知らせ).toBe('エラー 2件')
+    expect(tab().fmtAt(s.row, s.col('知らせ')).note).toContain('・表紙：サブタイトルが入っていない')
+    // もう分かっている：書き直さない（エラーのない分も）
+    expect(backfill(0, last.at, { errorCount: 0, errors: [] })).toEqual({ ok: true, saved: false })
+    // 今のツールでエラーなしの PDF：「0」で分かっている（あとから送っても書かない）
+    sendPdf(1, { errorCount: 0, errors: [] })
+    expect(status(a, 1).pdf.errorsKnown).toBe(true)
+    expect(backfill(1, status(a, 1).pdf.at)).toEqual({ ok: true, saved: false })
+    expect(rosterOf(1)[14]).toBe('0')
+    // 教職員の試し：書かない
+    expect(post(a, { action: 'pdfErrors', token: tokenOf('sensei@example.ac.jp'), year: 2026, studentId: '', pdfAt: last.at, errorCount: 1, errors: ['本文：x'] })).toEqual({ ok: true, saved: false })
   })
 
   it('先生の許可は、先生も保存できる（変更履歴に残す）。両方切ると項目ごと消す。形が正しくなければ保存しない。管理者は年度の設定ごと', () => {
