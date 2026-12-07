@@ -81,10 +81,25 @@ export function summaryOf(text: string): string {
   return t.length > SUMMARY_CHARS ? `${t.slice(0, SUMMARY_CHARS)}…` : t
 }
 
+/**
+ * アプリの中の画面で開いているとき、その説明（「LINE のアプリの中」など。どのアプリか分からなければ「アプリの中」）。ブラウザで開いていれば ''。
+ * アプリの中の画面では、Google がログインをさせないことがある（スマホで最初のログインができない学生 2026-12-07）
+ */
+export function inAppBrowser(ua: string): string {
+  if (/\bLine\//.test(ua)) return 'LINE のアプリの中'
+  if (/Instagram/.test(ua)) return 'Instagram のアプリの中'
+  if (/FBAN|FBAV|FB_IAB/.test(ua)) return 'Facebook のアプリの中'
+  if (/\bGSA\//.test(ua)) return 'Google のアプリの中'
+  // Android のアプリの中の画面（WebView）・iPhone/iPad のアプリの中の画面（Safari の名前がない。iPhone の Chrome・Edge なども Safari の名前を持つ）
+  if (/Android/.test(ua) && /; wv\)/.test(ua)) return 'アプリの中'
+  if (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua)) return 'アプリの中'
+  return ''
+}
+
 /** 端末の説明（例「パソコン・Windows・Chrome（画面 1440×900）」）。名前などは入れない */
 export function deviceText(ua: string, phone: boolean, width: number, height: number): string {
   const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && /Mobile/.test(ua)) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Macintosh/.test(ua) ? 'Mac' : 'そのほか'
-  const browser = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'そのほか'
+  const browser = inAppBrowser(ua) || (/Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'そのほか')
   return `${phone ? 'スマホの画面' : 'パソコンの画面'}・${os}・${browser}（画面 ${Math.round(width)}×${Math.round(height)}）`
 }
 
@@ -150,6 +165,17 @@ export function recentErrors(): string[] {
   return [...recent]
 }
 
+/** 見張っている間の、エラーを覚えて送るもの（watchErrors が置く） */
+let problemReporter: ((message: string, stack: string) => void) | null = null
+
+/**
+ * ツールが受け止めて画面に出したエラー（ログインできなかったなど）も、窓口に送る（ふつうのエラーと同じく「エラーの記録」に残る）。
+ * ブラウザは知らせないので、受け止めた所から呼ぶ。detail：「くわしく」の列に入れること（原稿の文・アドレスは入れない）
+ */
+export function reportProblem(message: string, detail = ''): void {
+  problemReporter?.(message, detail)
+}
+
 /**
  * エラーを見張る（main.tsx から1回）。context：開いていたページなど。url がなければ（開発中）、覚えるだけで送らない
  */
@@ -175,9 +201,11 @@ export function watchErrors(context: () => { version: string; device: string; pa
   }
   window.addEventListener('error', onError)
   window.addEventListener('unhandledrejection', onRejection)
+  problemReporter = record
   return () => {
     window.removeEventListener('error', onError)
     window.removeEventListener('unhandledrejection', onRejection)
+    if (problemReporter === record) problemReporter = null
   }
 }
 

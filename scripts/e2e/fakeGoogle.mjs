@@ -99,11 +99,12 @@ export function fakeDrive(email = '00zz901@bunka-wu.ac.jp') {
 /**
  * Google のログインの部品（偽物）：押すとすぐ許可が出る。
  * 窓を開いた回数（__logins）と、そのときの指定（__loginOptions：prompt・hint）を覚えておく。
- * __fakeExpiresIn（秒）を入れておくと、その長さの許可を出す（ふだんは1時間）
+ * __fakeExpiresIn（秒）を入れておくと、その長さの許可を出す（ふだんは1時間）。
+ * __fakeLoginError（'popup_closed' など）を入れておくと、許可を出さずに、窓が閉じられた・開けなかったことにする
  */
 export const FAKE_GIS = `window.google = window.google || {};
 window.google.accounts = { oauth2: {
-  initTokenClient: (cfg) => ({ requestAccessToken: (options) => { window.__logins = (window.__logins || 0) + 1; (window.__loginOptions = window.__loginOptions || []).push(options || {}); setTimeout(() => cfg.callback({ access_token: 'fake-' + Date.now(), expires_in: window.__fakeExpiresIn || 3600, scope: 'openid email https://www.googleapis.com/auth/drive.file' }), 30) } }),
+  initTokenClient: (cfg) => ({ requestAccessToken: (options) => { window.__logins = (window.__logins || 0) + 1; (window.__loginOptions = window.__loginOptions || []).push(options || {}); if (window.__fakeLoginError) { const type = window.__fakeLoginError; return setTimeout(() => cfg.error_callback && cfg.error_callback({ type: type, message: 'fake' }), 30) } setTimeout(() => cfg.callback({ access_token: 'fake-' + Date.now(), expires_in: window.__fakeExpiresIn || 3600, scope: 'openid email https://www.googleapis.com/auth/drive.file' }), 30) } }),
   hasGrantedAllScopes: () => true,
   revoke: (t, done) => done && done(),
 } };`
@@ -129,7 +130,8 @@ export async function routeGoogle(page, drive, config) {
           // JSON でなければ、data は null のまま残す
         }
         // 先生の許可の仕組み（点検表）の窓口：中身を残し、checkStatus には drive.checkRow を返す（docs/設計_許可の仕組み.md）
-        if (data && ['register', 'checkStatus', 'touchAfterFinal'].includes(data.action)) {
+        // エラーの記録（errorLog。ログインできなかったときなど：loginLog1207）も、ここに残す
+        if (data && ['register', 'checkStatus', 'touchAfterFinal', 'errorLog'].includes(data.action)) {
           drive.apiPosts.push(data)
           const body = data.action === 'checkStatus' ? { ok: true, row: drive.checkRow } : { ok: true }
           return request.respond({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) })

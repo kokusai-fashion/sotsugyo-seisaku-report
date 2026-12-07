@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { courseGroups, currentConfig, findCourse, needsGroup, usesSubtitle, type YearConfig } from './config'
 import { loadYearConfig, sameConfig, startConfigLoad, type ConfigSource } from './config/remote'
 import { ReportEditor, type EditorSnapshot } from './editor/reportEditor'
-import { preloadGis } from './drive/driveApi'
+import { DriveError, preloadGis } from './drive/driveApi'
 import { DriveSync, hasContent, type DriveState, type RemoteCopy, type Resolution } from './drive/driveSync'
 import { studentIdFromEmail } from './model/account'
 import { backupFileName, createBackup, readBackup } from './model/backup'
@@ -56,7 +56,7 @@ import { STUDENT_GUIDE_PATH, STUDENT_HELP_IMAGES } from './help/links'
 import { freshSample, openTrial, TrialMissingError } from './trial/openTrial'
 import { TrialBanner } from './trial/TrialBanner'
 import { FeedbackDialog, FeedbackDone } from './app/FeedbackDialog'
-import { checkFeedback, deviceText, dismissFeedback, FEEDBACK_API_URL, rememberNotice, watchErrors, type FeedbackReceipt } from './feedback/feedback'
+import { checkFeedback, deviceText, dismissFeedback, FEEDBACK_API_URL, rememberNotice, reportProblem, watchErrors, type FeedbackReceipt } from './feedback/feedback'
 import { noticeText } from './editor/undoNotice'
 import { BUILD_ID } from './app/newVersion'
 import { pageName } from './app/uiShared'
@@ -140,6 +140,18 @@ const idAccepted = (email: string, coverId: string) => {
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/**
+ * ログインできなかった（ログインのあと、ドライブの原稿を確かめられなかったときも）：管理用のシート「エラーの記録」に残す。
+ * 画面に出して受け止めたエラーは、ふつうのエラーと違って自動では届かないため（スマホで最初のログインができない学生 2026-12-07）。
+ * 「くわしく」には、Google の返事とブラウザの名前（アプリの中の画面かが分かる）を入れる。アドレスは伏せる
+ */
+const reportLoginProblem = (step: 'ログイン' | 'ログインのあと', e: unknown) => {
+  const hide = (s: string) => s.replace(/[^\s（）()<>]+@[^\s（）()<>]+/g, '（アドレス）')
+  const code = e instanceof DriveError ? e.code : 'other'
+  const raw = e instanceof DriveError ? e.raw : e instanceof Error ? (e.stack ?? '') : ''
+  reportProblem(hide(`${step}でつまずいた（${code}）：${errorText(e)}`), hide(`${raw}\n${navigator.userAgent}`))
+}
 
 /**
  * 開くまでの時間を測るための印（ブラウザの開発ツールの「パフォーマンス」や、自動の測定 poc-output/phone-speed/ で見る）。
@@ -564,6 +576,7 @@ export default function App() {
         void drive.placeNote()
       } catch (e) {
         entering.current = false
+        reportLoginProblem('ログインのあと', e)
         setGate({ kind: 'error', message: errorText(e) })
       }
     },
@@ -797,7 +810,10 @@ export default function App() {
         else if (editorRef.current) void enter(editorRef.current)
         else setGate({ kind: 'loading' })
       },
-      (e) => setGate({ kind: 'error', message: errorText(e) }),
+      (e) => {
+        reportLoginProblem('ログイン', e)
+        setGate({ kind: 'error', message: errorText(e) })
+      },
     )
   }
 
@@ -810,6 +826,7 @@ export default function App() {
       () => setDriveBusy(false),
       (e) => {
         setDriveBusy(false)
+        reportLoginProblem('ログイン', e)
         setReloginError(errorText(e))
       },
     )
