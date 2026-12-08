@@ -1,5 +1,5 @@
 import { findCourse, subtitleInputOnly, usesSubtitle, type YearConfig } from '../config'
-import { bodySections, contentToText, editables, figureMentionOrder, misplacedFigureRow, numbering, parenthetical, subheadingName, type EditableKind } from '../editor/reportOps'
+import { bodySections, contentToText, editables, figureMentionOrder, misplacedFigureRow, numbering, parenthetical, referenceParagraphIds, subheadingName, type EditableKind } from '../editor/reportOps'
 import { COVER_SUBTITLE, OVERFLOW_RATIO, yearDigits } from '../layout/document'
 import { chapterLabel, subheadingLabel } from '../layout/bodyHtml'
 import type { LayoutInfo } from '../layout/measure'
@@ -284,11 +284,13 @@ export function checkReport(report: Report, config: YearConfig, layout?: LayoutI
   const opening = ((typeof courseExample === 'string' && courseExample.trim()) || config.abstract.openingExample || '').trim()
 
   // ---- 文章のルール ----
+  // 本文の「参考文献」などの見出しの下は、文献の並び（文ではない）。体言止め・文末の「。」・1文の長さは見ない（届いた声 1208-003）
+  const references = referenceParagraphIds(report)
   for (const e of list) {
     const area = AREA_OF_KIND[e.kind]
     const openingOnly = e.kind === 'abstractParagraph' && !!opening && e.text.trim() === opening
     for (const { locked, ...f } of checkText(e.text, words) as TextFinding[]) {
-      if (SENTENCE_RULES.includes(f.ruleId) && !SENTENCE_KINDS.includes(e.kind)) continue
+      if (SENTENCE_RULES.includes(f.ruleId) && (!SENTENCE_KINDS.includes(e.kind) || references.has(e.id))) continue
       if (openingOnly && f.ruleId === 'sentence-end') continue
       // 「このままにする」にできるのは、補助のチェックの要確認のうち、正しく使っていることがあるものだけ（ACKABLE_TEXT_RULES）
       const key = f.source === 'supplementary' && !locked && ackableText(f) ? `${f.ruleId}|${e.id}|${e.text.slice(f.start, f.end)}` : undefined

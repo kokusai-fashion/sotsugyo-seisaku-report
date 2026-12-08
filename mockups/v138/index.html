@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>v138 引用・参考文献の入り口</title>
+<!-- 引用・参考文献の入り口を見つけやすくする案（依頼者 2026-12-08）。いまは使い方の「引用・参考文献」のボタンからしか入れられない。
+     node scripts/mockup-v138-references-entry.mjs → mockups/v138/v138-references-entry.png -->
+<link rel="stylesheet" href="../../node_modules/@fontsource/biz-udpgothic/400.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/biz-udpgothic/700.css">
+<style>
+  :root { --ink: #23262b; --muted: #5b5e65; --accent: #2f5d73; --line: #ddd8cf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 26px 30px 34px; width: 1500px; background: #f3f1ec; color: var(--ink); font-family: 'BIZ UDPGothic', sans-serif; font-size: 14px; line-height: 1.6; }
+  h1 { margin: 0 0 4px; font-size: 21px; }
+  .intro { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .card { background: #fff; border-radius: 12px; padding: 14px 14px 16px; box-shadow: 0 1px 4px rgba(30, 25, 20, 0.1); }
+  .card h3 { margin: 0 0 2px; font-size: 16px; display: flex; gap: 8px; align-items: baseline; }
+  .card h3 .rec { padding: 1px 9px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 400; }
+  .card p { margin: 0 0 10px; font-size: 13px; color: var(--muted); line-height: 1.65; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+  .pair figure { margin: 0; }
+  .pair figcaption { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .pair img { display: block; width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+  .c { margin-top: 18px; background: #fff; border-radius: 12px; padding: 12px 16px; box-shadow: 0 1px 4px rgba(30, 25, 20, 0.1); font-size: 13.5px; }
+  .c b { font-size: 15px; margin-right: 8px; }
+  .note { margin-top: 14px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <h1>引用・参考文献の入り口を、見つけやすくする</h1>
+  <p class="intro">いまは、使い方の「引用・参考文献」の中のボタンからしか入れられません。押したあとに開く窓（本・Web サイトを入れる窓）は、今のままです。<br>
+    赤紫の枠が、新しく足すところです（見本のための印で、実際には付きません）。</p>
+
+  <div class="row">
+    <div class="card">
+      <h3>案A　「追加」の道具に置く <span class="rec">おすすめ</span></h3>
+      <p>見出しや改ページと同じ所に「参考文献」を置きます。何かを足したいときに見る場所なので、使う学生は見つけやすく、<br>使わない学生には、ほかの道具と同じように目に入るだけです。</p>
+      <div class="pair">
+        <figure><figcaption>パソコン：左の道具（図・表の下）</figcaption><img src="screens/pc-a.png" alt=""></figure>
+        <figure><figcaption>スマホ：下の「追加」</figcaption><img src="screens/phone-a.png" alt=""></figure>
+      </div>
+    </div>
+    <div class="card">
+      <h3>案B　ページの並びに置く</h3>
+      <p>本文の最後のページの後ろに、点線の枠を出します。どこにページができるかが分かります。<br>ただ、使わないコースの学生には「まだ空いているページ」に見えて、迷うかもしれません。</p>
+      <div class="pair">
+        <figure><figcaption>パソコン：左のページの並び</figcaption><img src="screens/pc-b.png" alt=""></figure>
+        <figure><figcaption>スマホ：下の「ページ一覧」</figcaption><img src="screens/phone-b.png" alt=""></figure>
+      </div>
+    </div>
+  </div>
+  <div class="c"><b>案C　両方</b>案A と案B の両方に置きます。いちばん気づきやすいですが、入り口が2つになります。</div>
+  <p class="note">どの案でも、使い方の「引用・参考文献」のボタンは残します。本文に「参考文献」などの見出しを立てて書いたときに、直すところに「『参考文献』から入れる」と出す案内も足します。</p>
+</body>
+</html>

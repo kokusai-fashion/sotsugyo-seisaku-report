@@ -15,7 +15,7 @@ describe('表を消す', () => {
   })
 })
 import { demoReport } from '../model/demoReport'
-import type { Report } from '../model/types'
+import type { BodyBlock, Report } from '../model/types'
 import * as ops from './reportOps'
 
 const report = demoReport()
@@ -989,5 +989,34 @@ describe('PDF に入れない、まだ何も書いていない章（2026-11-03 �
     expect(ops.withoutNotStartedChapters(r)).toBe(r)
     const withEmpty = { ...r, body: [...r.body, chapter([{ type: 'paragraph', id: 'pz', content: [{ type: 'text', text: '' }], hint: '書く' }])] }
     expect(ops.withoutNotStartedChapters(withEmpty).body.map((c) => c.id)).toEqual(r.body.map((c) => c.id))
+  })
+})
+
+describe('referenceParagraphIds（本文の「参考文献」の見出しの下の段落。届いた声 1208-003）', () => {
+  const para = (id: string) => ({ type: 'paragraph' as const, id, content: [{ type: 'text' as const, text: '文献' }] })
+  const sub = (id: string, title: string, level?: 3) => ({ type: 'subheading' as const, id, title, ...(level ? { level } : {}) })
+  const report = (chapters: { id: string; title: string; blocks: BodyBlock[] }[]): Report => ({ ...demoReport(), body: chapters })
+
+  it('大見出しが参考文献なら、その章の段落すべて（中見出し・小見出しの下も）', () => {
+    const r = report([
+      { id: 'c1', title: '制作過程', blocks: [para('a')] },
+      { id: 'c2', title: '参考文献', blocks: [para('b'), sub('s1', '書籍'), para('c'), sub('s2', 'Webサイト', 3), para('d')] },
+    ])
+    expect([...ops.referenceParagraphIds(r)].sort()).toEqual(['b', 'c', 'd'])
+  })
+
+  it('中見出しの「参考文献」は次の中見出しまで、小見出しの「参考文献」は次の中見出し・小見出しまで', () => {
+    const r = report([
+      {
+        id: 'c1',
+        title: 'まとめ',
+        blocks: [para('a'), sub('s1', 'ⅲ．参考文献'), para('b'), sub('s2', '本', 3), para('c'), sub('s3', '今後'), para('d'), sub('s4', '引用文献', 3), para('e'), sub('s5', '補足', 3), para('f')],
+      },
+    ])
+    expect([...ops.referenceParagraphIds(r)].sort()).toEqual(['b', 'c', 'e'])
+  })
+
+  it('参考文献の見出しがなければ空', () => {
+    expect(ops.referenceParagraphIds(report([{ id: 'c1', title: '文献調査', blocks: [para('a')] }])).size).toBe(0)
   })
 })

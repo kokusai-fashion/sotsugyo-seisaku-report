@@ -166,3 +166,15 @@ export function typedHeading(line: string): TypedHeading | null {
 export function numberedLine(line: string): TypedHeading | null {
   return usableTitle(headingFromText(line) ?? romanBeforeJapanese(line) ?? arabicForm(line))
 }
+
+/** 題を比べるための形（全角の英数字を半角に・空白を除く） */
+const comparableTitle = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
+
+/**
+ * 参考文献の題（「参考文献」「引用・参考文献」「参考資料」「参考URL」など。記号を除いて比べる。番号は、呼ぶ側で除く）。
+ * Word から読み込むとき（import/wordImport.ts）と、本文の見出しが参考文献のとき（editor/reportOps.ts の referenceParagraphIds）に使う
+ */
+export function isReferencesTitle(text: string): boolean {
+  const t = comparableTitle(text).replace(/^[【［\[〈《<■●◆・]+|[】］\]〉》>:：]+$/g, '')
+  return /^(引用・?参考文献|参考・?引用文献|引用文献|参考文献|参考資料|参考URL|参考サイト|参考文献・資料|参考資料・文献|文献)(一覧|リスト)?$/i.test(t)
+}

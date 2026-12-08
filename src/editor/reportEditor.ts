@@ -469,12 +469,13 @@ export class ReportEditor {
         this.pushHistory(typed)
         this.writingBefore.set(typed, { id, caret: before.length })
         // ひな形を作る画面では「。」を付けない（ひな形の説明は、先生が書いたまま）
-        // 番号・印で始まる行（見出しにしなかった「■まとめ」など）には「。」を付けない
-        const result = ops.split(typed, id, before, after, { period: !this.template && !markedLine(before) })
+        // 番号・印で始まる行（見出しにしなかった「■まとめ」など）と、参考文献の見出しの下の段落（文献の並び。ops.referenceParagraphIds）には「。」を付けない
+        const period = !this.template && !markedLine(before) && !ops.referenceParagraphIds(typed).has(id)
+        const result = ops.split(typed, id, before, after, { period })
         this.report = result.report
         // 前の段落に「。」を自動で付けたときは覚えておく（すぐ Backspace でつなぎ直したら、元に戻す）
         const kind = ops.findEditable(this.report, id)?.kind
-        this.autoPeriod = !this.template && (kind === 'paragraph' || kind === 'abstractParagraph') && ops.withPeriod(before) !== before ? { prevId: id, newId: result.newId, original: before } : null
+        this.autoPeriod = period && (kind === 'paragraph' || kind === 'abstractParagraph') && ops.withPeriod(before) !== before ? { prevId: id, newId: result.newId, original: before } : null
         // 本文の段落の終わりで Enter：何も書かずに離れたら、作った段落を消す（依頼者の選択 2026-11-09。ひな形を作る画面では残す）。
         // 「。」を自動で付けたときは、元に戻すと「。」が外れるので、積んだ原稿は残す（付けていなければ、分けたことごとなかったことにする）
         if (!this.template && editing === 'paragraph' && !after.trim()) this.freshParagraph = { id: result.newId, titled: this.autoPeriod ? null : typed }
@@ -2431,7 +2432,7 @@ export class ReportEditor {
     if (heading) {
       this.pushHistory(committed)
       this.report = heading.report
-    } else if ((byKey || this.finishingByButton) && !this.template && (kindNow === 'paragraph' || kindNow === 'abstractParagraph') && !untouched && !markedLine(tidy) && ops.withPeriod(tidy) !== tidy) {
+    } else if ((byKey || this.finishingByButton) && !this.template && (kindNow === 'paragraph' || kindNow === 'abstractParagraph') && !untouched && !markedLine(tidy) && !ops.referenceParagraphIds(this.report).has(id) && ops.withPeriod(tidy) !== tidy) {
       // Esc（パソコン）・「完了」（スマホ）で書き終えた：Enter のときと同じく、段落の終わりに「。」を付ける（依頼者の選択 2026-10-29。
       // 前は Enter のときだけで、学生には付くときと付かないときの違いが分からなかった：学生の試し 2026-10-29）。
       // ほかの所を押して離れたときは付けない（文の途中で確かめに行くことがあるため）。元に戻すと、まず「。」だけが外れる

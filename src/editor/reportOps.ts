@@ -1,4 +1,5 @@
 import { chapterLabel, headingLabels } from '../layout/bodyHtml'
+import { headingFromText, isReferencesTitle } from '../model/headingText'
 import { setCellText } from '../model/table'
 import type { BasicInfo, BodyBlock, Chapter, Figure, InlineNode, ParagraphBlock, Report, SubheadingBlock, TableBlock, FigureRowBlock } from '../model/types'
 
@@ -209,6 +210,32 @@ export function editables(report: Report): Editable[] {
       }),
     ]),
   ]
+}
+
+/** 見出しの名前が参考文献か（手で書いた番号「Ⅺ．」などは除いて見る） */
+const referencesHeading = (title: string) => isReferencesTitle(headingFromText(title)?.title ?? title)
+
+/**
+ * 参考文献の見出し（大見出し・中見出し・小見出しの名前が「参考文献」「引用文献」など）の下の段落の id。
+ * コースによっては、引用・参考文献を本文の大見出しの1つとして書く（届いた声 1208-003。依頼者 2026-12-08）。
+ * ここの段落は文献の並びで、文ではないので、「。」を自動で付けず（editor/reportEditor.ts）、文末の「。」・体言止め・長い文のチェックもしない
+ * （checker/reportChecks.ts）。中見出しの「参考文献」は次の中見出しまで、小見出しの「参考文献」は次の中見出し・小見出しまで
+ */
+export function referenceParagraphIds(report: Report): Set<string> {
+  const ids = new Set<string>()
+  for (const chapter of report.body) {
+    const whole = referencesHeading(chapter.title)
+    // 参考文献の中見出し（2）・小見出し（3）の下にいるとき、その見出しの大きさ
+    let under: 2 | 3 | null = null
+    for (const block of chapter.blocks) {
+      if (block.type === 'subheading') {
+        const level = block.level === 3 ? 3 : 2
+        if (under !== null && level <= under) under = null
+        if (under === null && referencesHeading(block.title)) under = level
+      } else if (block.type === 'paragraph' && (whole || under !== null)) ids.add(block.id)
+    }
+  }
+  return ids
 }
 
 export function findEditable(report: Report, id: string): Editable | undefined {

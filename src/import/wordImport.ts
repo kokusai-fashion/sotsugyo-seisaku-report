@@ -4,7 +4,7 @@ import { chapterLabel, minorHeadingLabel, subheadingLabel } from '../layout/body
 import { nameParts, tidyName } from '../model/personName'
 import type { StoredImage } from '../model/storage'
 import { abstractEmpty, abstractHint, bodyFromTemplate, courseTemplate, emptyParagraph } from '../model/template'
-import { headingFromText, minorFromText } from '../model/headingText'
+import { headingFromText, isReferencesTitle, minorFromText } from '../model/headingText'
 import type { BodyBlock, Chapter, ParagraphBlock, Report, TableBlock, TableRow } from '../model/types'
 import type { FigurePreview, ImportProblem, OutlineItem, TablePreview, WordFiles, WordImportResult } from './types'
 import { attr, documentContext, is, readDocument, type ImageRef, type TextBox, type WordBlock, type WordTable } from './wordDocument'
@@ -70,11 +70,8 @@ export function isTocLine(text: string): boolean {
   return /[・･…‥.．_＿]{3,}[\s　]*[0-9０-９〇○]{1,3}$/.test(t) || /\S\t+[0-9０-９〇○]{1,3}$/.test(t)
 }
 
-/** 参考文献の題（「参考文献」「引用・参考文献」「参考資料」「参考URL」など。番号・記号を除いて比べる） */
-export function isReferencesTitle(text: string): boolean {
-  const t = comparable(text).replace(/^[【［\[〈《<■●◆・]+|[】］\]〉》>:：]+$/g, '')
-  return /^(引用・?参考文献|参考・?引用文献|引用文献|参考文献|参考資料|参考URL|参考サイト|参考文献・資料|参考資料・文献|文献)(一覧|リスト)?$/i.test(t)
-}
+/** 参考文献の題（model/headingText.ts に移した。ここからも使えるように残す） */
+export { isReferencesTitle }
 
 /**
  * 参考文献の並びの1行らしいか（URL・『書名』・「題」・年・出版社・閲覧日など）。「〜した。」のような文の段落は、文献ではない。

@@ -631,3 +631,40 @@ describe('学生の試し 2回目（2026-10-29）の直し', () => {
     }
   })
 })
+
+describe('本文の「参考文献」の見出しの下（届いた声 1208-003：コースによっては、引用・参考文献を本文の大見出しの1つとして書く）', () => {
+  const para = (id: string, text: string) => ({ type: 'paragraph' as const, id, content: [{ type: 'text' as const, text }] })
+  const BOOK = '文化花子『舞台衣装の歴史』文化出版局、２０１９年'
+  const URL = 'https://example.com/costume'
+  const withChapter = (title: string): Report => {
+    const r = cleanReport()
+    return { ...r, body: [...r.body, { id: 'cRefs', title, blocks: [para('r1', BOOK), para('r2', URL)] }] }
+  }
+  const of = (r: Report, id: string) => checkReport(r, currentConfig, layout()).filter((f) => f.blockId === id).map((f) => f.ruleId)
+
+  it('大見出し「参考文献」の下の段落には、文末の「。」・体言止め・1文の長さを出さない（ほかのルールは出す）', () => {
+    for (const title of ['参考文献', '引用・参考文献', '引用文献', '参考URL', 'Ⅺ．参考文献']) {
+      const r = withChapter(title)
+      expect(of(r, 'r1'), title).not.toContain('sentence-end')
+      expect(of(r, 'r1'), title).not.toContain('taigen-dome')
+      expect(of(r, 'r2'), title).not.toContain('sentence-end')
+      // 全角の数字（２０１９）は、文献の中でも直す
+      expect(of(r, 'r1'), title).toContain('digit-fullwidth')
+    }
+  })
+
+  it('ふつうの大見出しの下なら、今までどおり文末の「。」を出す', () => {
+    const r = withChapter('まとめと今後')
+    expect(of(r, 'r1')).toContain('sentence-end')
+    expect(of(r, 'r2')).toContain('sentence-end')
+  })
+
+  it('中見出し「参考文献」の下は、次の中見出しまで', () => {
+    const r = cleanReport()
+    const blocks = [para('q0', '本文の文である'), { type: 'subheading' as const, id: 's1', title: '参考文献' }, para('q1', BOOK), { type: 'subheading' as const, id: 's2', title: '今後の課題' }, para('q2', '次の作品に生かしたい')]
+    const withSub = { ...r, body: [...r.body, { id: 'cEnd', title: 'おわりに', blocks }] }
+    expect(of(withSub, 'q0')).toContain('sentence-end')
+    expect(of(withSub, 'q1')).not.toContain('sentence-end')
+    expect(of(withSub, 'q2')).toContain('sentence-end')
+  })
+})
