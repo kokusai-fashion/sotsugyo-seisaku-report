@@ -136,6 +136,47 @@ function printableClone(page: HTMLElement, variables: [string, string][]): HTMLE
   return clone
 }
 
+/** 1行に収まっている要素の、今の white-space に代わる「折り返さない」値（空白の扱いは変えない） */
+const NO_WRAP: Record<string, string> = { normal: 'nowrap', 'pre-line': 'nowrap', 'pre-wrap': 'pre', 'break-spaces': 'pre' }
+
+/**
+ * 紙面の複製の中で、文字が1行に収まっている要素を、画像にしても折り返さないようにする（white-space を nowrap・pre に）。
+ * 画像にする部品（modern-screenshot）は、要素ごとに画面で測った幅と高さを写して固定する。目次の章の行・図のタイトル・見出しのように
+ * 幅が文字ぴったりの要素は、画像の中で文字がわずかでも広くなると（端末によっては、写した幅が数字の丸めで少し縮むことも）、
+ * 最後の1字が次の行に落ち、下の行に重なる（2026年12月8日、学生の PDF の目次「Ⅰ．企画・立」「案」・図のタイトル「後」「ろ」）。
+ * 1行に収まっているものだけを変えるので、紙面の見た目は変わらない。2行以上の段落は、行の折り返しがそのまま要る
+ * （幅がページで決まっているので、こうしたずれは起きない）ので、変えない。複製を置いて組み上がったあとに呼ぶ
+ */
+export function keepSingleLines(root: HTMLElement): void {
+  // 要素ごとに、中の文字の箱の「上端のいちばん下」と「下端のいちばん上」。前のほうが小さければ、どの箱も同じ1行に並んでいる
+  const lines = new Map<HTMLElement, { maxTop: number; minBottom: number }>()
+  const range = document.createRange()
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!/\S/.test(node.nodeValue ?? '')) continue
+    range.selectNodeContents(node)
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0)
+    if (!rects.length) continue
+    const maxTop = Math.max(...rects.map((r) => r.top))
+    const minBottom = Math.min(...rects.map((r) => r.bottom))
+    for (let el = node.parentElement; el && el !== root; el = el.parentElement) {
+      const seen = lines.get(el)
+      if (seen) {
+        seen.maxTop = Math.max(seen.maxTop, maxTop)
+        seen.minBottom = Math.min(seen.minBottom, minBottom)
+      } else {
+        lines.set(el, { maxTop, minBottom })
+      }
+    }
+  }
+  range.detach()
+  for (const [el, { maxTop, minBottom }] of lines) {
+    if (maxTop >= minBottom) continue
+    const next = NO_WRAP[getComputedStyle(el).whiteSpace]
+    if (next) el.style.setProperty('white-space', next)
+  }
+}
+
 async function imagesReady(root: HTMLElement): Promise<void> {
   await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode().catch(() => {})))
 }
@@ -273,6 +314,7 @@ export async function pagesToPdf(pages: HTMLElement[], options: PagesToPdfOption
       host.replaceChildren(clone)
       const { width, height } = clone.getBoundingClientRect()
       await imagesReady(clone)
+      keepSingleLines(clone)
       const fontsStarted = performance.now()
       steps.clone += fontsStarted - pageStarted
       const fontCss = await fonts.css(pickFontFiles(fontFiles, collectUsedText(clone)))
