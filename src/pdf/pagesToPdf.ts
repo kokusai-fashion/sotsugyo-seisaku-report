@@ -17,7 +17,7 @@ import { collectUsedText, documentFontFiles, FontCache, pickFontFiles } from './
  */
 
 export interface PagesToPdfOptions {
-  /** 画像の細かさ（1インチあたりの点の数）。150 で A4 が 1240×1754 点 */
+  /** 画像の細かさ（1インチあたりの点の数）。200 で A4 が 1654×2339 点 */
   dpi?: number
   /** JPEG の画質（0〜1） */
   quality?: number
@@ -64,9 +64,20 @@ export interface PagesToPdfResult {
   pageBytes: number[]
 }
 
-/** 画像の細かさと JPEG の画質（試作で、読みやすさと大きさの釣り合いから決めた） */
-export const DEFAULT_DPI = 150
-export const DEFAULT_QUALITY = 0.8
+/**
+ * 画像の細かさと JPEG の画質。試作では、読みやすさと大きさの釣り合いから 150dpi・画質80 にしたが、
+ * 紙に印刷すると文字の縁がぼやけ、まわりに灰色の粒が出るという学生の声（2026年12月8日）から、200dpi・画質90 に上げた
+ * （PDF の大きさは約2倍。21ページの見本で約9MB。提出フォームの上限 100MB・先生のフォルダの控えの上限 40MB に収まる）
+ */
+export const DEFAULT_DPI = 200
+export const DEFAULT_QUALITY = 0.9
+
+/**
+ * iPhone・iPad では、前の 150dpi・画質80 のまま（exportPdf.ts の pdfSettings）。Safari の1つのページが使えるメモリが小さく、
+ * 上限を超えるとページが読み込み直されて、作りかけの PDF が消える。200dpi は計算では余裕があるが、実機で試せていないため（依頼者の選択）
+ */
+export const APPLE_MOBILE_DPI = 150
+export const APPLE_MOBILE_QUALITY = 0.8
 
 /** CSS の 1px ＝ 1/96 インチ */
 const CSS_DPI = 96

@@ -16,15 +16,15 @@ const SOURCES: { key: SourceKind; title: string; hint: string }[] = [
 ]
 
 const DPI_CHOICES = [
-  { value: 100, label: '100（粗い）' },
-  { value: 150, label: '150（標準）' },
-  { value: 200, label: '200（細かい）' },
+  { value: 150, label: '150（前の標準）' },
+  { value: 200, label: '200（標準）' },
+  { value: 300, label: '300（細かい）' },
 ]
 const QUALITY_CHOICES = [
   { value: 0.6, label: '60' },
   { value: 0.7, label: '70' },
-  { value: 0.8, label: '80（標準）' },
-  { value: 0.9, label: '90' },
+  { value: 0.8, label: '80（前の標準）' },
+  { value: 0.9, label: '90（標準）' },
 ]
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}秒`

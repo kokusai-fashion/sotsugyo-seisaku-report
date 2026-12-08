@@ -1,5 +1,5 @@
 import { deviceName } from '../drive/device'
-import { pagesToPdf, type CapturedPage } from './pagesToPdf'
+import { APPLE_MOBILE_DPI, APPLE_MOBILE_QUALITY, DEFAULT_DPI, DEFAULT_QUALITY, pagesToPdf, type CapturedPage } from './pagesToPdf'
 
 /**
  * 「PDFを書き出す」で、印刷の画面を通さずに PDF を作って保存する（mockups/v28 案C）。
@@ -26,13 +26,18 @@ export function saveMode(): SaveMode {
   return /^(iPhone|iPad)/.test(deviceName()) ? 'share' : 'download'
 }
 
+/** この端末で作る PDF の細かさと画質（パソコン・Android は 200dpi・画質90、iPhone・iPad は 150dpi・画質80。pagesToPdf.ts） */
+export function pdfSettings(): { dpi: number; quality: number } {
+  return saveMode() === 'share' ? { dpi: APPLE_MOBILE_DPI, quality: APPLE_MOBILE_QUALITY } : { dpi: DEFAULT_DPI, quality: DEFAULT_QUALITY }
+}
+
 /**
  * 紙面のページを PDF にする。title：ファイル名のもと（拡張子なし）。onPage：1ページできるたびに呼ぶ（縮小の絵を作る）。
  * signal でやめると、ページとページの間で止まる
  */
 export async function buildPdf(pages: HTMLElement[], options: { title: string; subject?: string; signal?: AbortSignal; onPage?: (page: CapturedPage) => void | Promise<void> }): Promise<BuiltPdf> {
   const { title, subject, signal, onPage } = options
-  const result = await pagesToPdf(pages, { title, subject, signal, onPage })
+  const result = await pagesToPdf(pages, { ...pdfSettings(), title, subject, signal, onPage })
   return { blob: result.blob, fileName: `${title}.pdf`, pageCount: result.pageCount, url: URL.createObjectURL(result.blob) }
 }
 
