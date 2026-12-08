@@ -213,7 +213,7 @@ export function editables(report: Report): Editable[] {
 }
 
 /** 見出しの名前が参考文献か（手で書いた番号「Ⅺ．」などは除いて見る） */
-const referencesHeading = (title: string) => isReferencesTitle(headingFromText(title)?.title ?? title)
+export const referencesHeading = (title: string) => isReferencesTitle(headingFromText(title)?.title ?? title)
 
 /**
  * 参考文献の見出し（大見出し・中見出し・小見出しの名前が「参考文献」「引用文献」など）の下の段落の id。

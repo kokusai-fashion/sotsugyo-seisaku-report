@@ -39,6 +39,14 @@ await withEdge(async (browser) => {
   await wait(600)
   await ready()
 
+  // セルフチェックの「本文のページ」の数（右の欄の行）と、組んだ本文のページ数
+  const pagesRow = () =>
+    page.evaluate(() => {
+      const shown = /本文のページ\s*(\d+ページ)/.exec(document.querySelector('.side .sec.check')?.textContent ?? '')?.[1] ?? ''
+      return { shown, laid: window.__editor.getSnapshot().layout.bodyPages }
+    })
+  const before = await pagesRow()
+
   // 本文の最後に、大見出し「参考文献」と空の段落を足す
   await page.evaluate(() =>
     window.__editor.update((r) => ({ ...r, body: [...r.body, { id: 'cRefs', title: '参考文献', blocks: [{ type: 'paragraph', id: 'rp1', content: [{ type: 'text', text: '' }] }] }] })),
@@ -63,6 +71,14 @@ await withEdge(async (browser) => {
   const refs = await texts()
   check('大見出し「参考文献」の下：URL の行で Enter しても「。」が付かない', refs[0] === URL_LINE, JSON.stringify(refs))
   check('大見出し「参考文献」の下：本の行を Esc で書き終えても「。」が付かない', refs[1] === BOOK_LINE, JSON.stringify(refs))
+
+  // 「参考文献」の章のページは、セルフチェックの本文のページに数えない（手順書。依頼者の選択 2026-12-08）
+  const after = await pagesRow()
+  check(
+    'セルフチェックの「本文のページ」に、「参考文献」の章のページを数えない（組んだ本文のページは1つ増えても、数は同じ）',
+    !!before.shown && after.laid === before.laid + 1 && after.shown === before.shown,
+    `${JSON.stringify(before)} → ${JSON.stringify(after)}`,
+  )
 
   // 直すところ（右の欄）に、文献の段落の「文末に「。」」「体言止め」が出ない
   const side = await page.evaluate(() => document.querySelector('.side .sec.check')?.textContent ?? '')

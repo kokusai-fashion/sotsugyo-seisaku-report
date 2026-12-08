@@ -172,8 +172,10 @@ export const STUDENT_TOPICS: HelpTopic[] = [
     title: '引用・参考文献',
     lead: '使うときだけ、下のボタンから入れます。',
     steps: ['項目を埋めて「反映する」。本文の後に「参考文献」のページができます', '直す・足すときは、そのページをクリック（スマホはタップ）'],
+    // コースによっては、本文の大見出しの1つとして書く（届いた声 1208-003。依頼者 2026-12-08。editor/reportOps.ts の referenceParagraphIds・checker/reportChecks.ts の countedBodyPages）
+    items: [{ h: '本文の章として書く', t: 'コースの決まりで、本文の大見出しとして書くこともできます。名前を「参考文献」「引用文献」などにすると、その章は本文のページに数えず、行の終わりに「。」も付けません。' }],
     action: { kind: 'references', label: '引用・参考文献を入れる' },
-    words: '文献 出典 書籍 本 Web サイト URL 追加 編集 消す',
+    words: '文献 出典 書籍 本 Web サイト URL 追加 編集 消す 大見出し 章 ページ数 体言止め',
   },
   {
     id: 'abstract',

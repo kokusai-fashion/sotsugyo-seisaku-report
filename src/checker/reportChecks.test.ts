@@ -6,7 +6,7 @@ import { demoReport } from '../model/demoReport'
 import { typedHeading } from '../model/headingText'
 import { abstractOpening } from '../model/template'
 import type { Report } from '../model/types'
-import { abstractCapacity, abstractCharCount, checkReport, checkReportDetailed, typedHeadingNumber } from './reportChecks'
+import { abstractCapacity, abstractCharCount, checkReport, checkReportDetailed, countedBodyPages, typedHeadingNumber } from './reportChecks'
 
 const layout = (over: Partial<LayoutInfo> = {}): LayoutInfo => ({
   kinds: [],
@@ -666,5 +666,31 @@ describe('本文の「参考文献」の見出しの下（届いた声 1208-003�
     expect(of(withSub, 'q0')).toContain('sentence-end')
     expect(of(withSub, 'q1')).not.toContain('sentence-end')
     expect(of(withSub, 'q2')).toContain('sentence-end')
+  })
+})
+
+describe('countedBodyPages（本文の「参考文献」の大見出しの章のページは、本文のページに数えない。依頼者の選択 2026-12-08）', () => {
+  const chapters = (titles: string[]): Report => ({ ...cleanReport(), body: titles.map((title, i) => ({ id: `k${i}`, title, blocks: [] })) })
+
+  it('最後の章が「参考文献」なら、その始まりのページから後ろを数えない', () => {
+    const r = chapters(['企画・立案', '制作過程', 'まとめ', '参考文献'])
+    const l = layout({ bodyPages: 7, tocPageNumbers: { k0: 1, k1: 3, k2: 5, k3: 6 } })
+    expect(countedBodyPages(r, l)).toBe(5)
+    // 5ページ以上なので、本文のページの指摘は出ない。4ページになると出る（「現在 4ページ」）
+    expect(ids(r, l)).not.toContain('body-pages')
+    const short = layout({ bodyPages: 6, tocPageNumbers: { k0: 1, k1: 2, k2: 4, k3: 5 } })
+    expect(checkReport(r, currentConfig, short).find((f) => f.ruleId === 'body-pages')?.detail).toBe('現在 4ページ（引用・参考文献のページは含めない）')
+  })
+
+  it('「引用文献」「参考文献」の章が2つ続いても、途中にあっても、その章のページだけを除く', () => {
+    const two = chapters(['制作過程', 'まとめ', '引用文献', '参考文献'])
+    expect(countedBodyPages(two, layout({ bodyPages: 8, tocPageNumbers: { k0: 1, k1: 5, k2: 7, k3: 8 } }))).toBe(6)
+    const middle = chapters(['制作過程', '引用文献・参考文献', 'おわりに'])
+    expect(countedBodyPages(middle, layout({ bodyPages: 7, tocPageNumbers: { k0: 1, k1: 5, k2: 7 } }))).toBe(5)
+  })
+
+  it('参考文献の章がなければ、組んだ本文のページ数のまま', () => {
+    const r = chapters(['企画・立案', '制作過程', 'まとめ'])
+    expect(countedBodyPages(r, layout({ bodyPages: 6, tocPageNumbers: { k0: 1, k1: 3, k2: 5 } }))).toBe(6)
   })
 })

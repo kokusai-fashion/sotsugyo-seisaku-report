@@ -1,5 +1,5 @@
 import { findCourse, subtitleInputOnly, usesSubtitle, type YearConfig } from '../config'
-import { bodySections, contentToText, editables, figureMentionOrder, misplacedFigureRow, numbering, parenthetical, referenceParagraphIds, subheadingName, type EditableKind } from '../editor/reportOps'
+import { bodySections, contentToText, editables, figureMentionOrder, misplacedFigureRow, numbering, parenthetical, referenceParagraphIds, referencesHeading, subheadingName, type EditableKind } from '../editor/reportOps'
 import { COVER_SUBTITLE, OVERFLOW_RATIO, yearDigits } from '../layout/document'
 import { chapterLabel, subheadingLabel } from '../layout/bodyHtml'
 import type { LayoutInfo } from '../layout/measure'
@@ -79,6 +79,22 @@ export function unreferencedDetail(kind: '図' | '表', n: number | undefined): 
 
 function guide(ruleId: string, severity: Severity, title: string, area: Area, extra: Partial<ReportFinding> = {}): ReportFinding {
   return { ruleId, severity, source: 'guide', title, area, ...extra }
+}
+
+/**
+ * 数える本文のページ数。大見出しの名前が「参考文献」「引用文献」などの章のページは数えない（手順書：引用・参考文献のページは含めない。
+ * コースによっては、引用・参考文献を本文の大見出しの1つとして書く：依頼者の選択 2026-12-08）。
+ * 大見出しは、いつも新しいページから始まる（layout/documentCss.ts の section）ので、その章の始まりのページから、次の章の前のページまで
+ */
+export function countedBodyPages(report: Report, layout: LayoutInfo): number {
+  let excluded = 0
+  report.body.forEach((chapter, i) => {
+    const from = layout.tocPageNumbers[chapter.id]
+    if (!from || !referencesHeading(chapter.title)) return
+    const next = report.body.slice(i + 1).map((c) => layout.tocPageNumbers[c.id]).find((n) => !!n)
+    excluded += Math.max(0, (next ? next - 1 : layout.bodyPages) - from + 1)
+  })
+  return Math.max(0, layout.bodyPages - excluded)
 }
 
 /** 学籍番号の形（年度の設定の形。なければ・正しくなければ、アカウントと同じ形） */
@@ -448,10 +464,11 @@ export function checkReport(report: Report, config: YearConfig, layout?: LayoutI
   }
 
   // ---- 本文 ----
-  if (layout && layout.bodyPages < config.body.minPages) {
+  const bodyPages = layout ? countedBodyPages(report, layout) : 0
+  if (layout && bodyPages < config.body.minPages) {
     findings.push(
       guide('body-pages', 'error', `本文はA4で${config.body.minPages}ページ以上にする`, 'body', {
-        detail: `現在 ${layout.bodyPages}ページ（引用・参考文献のページは含めない）`,
+        detail: `現在 ${bodyPages}ページ（引用・参考文献のページは含めない）`,
       }),
     )
   }

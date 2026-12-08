@@ -193,8 +193,9 @@ describe('目次（mockups/v41：目次は本文の見出しから自動で作�
 describe('試し 2026-10-26b で見つからなかった言葉・関係のない項目', () => {
   it('「表の見出し」：「表」が「表示」「表紙」には当たらず、表の項目だけが出る', () => {
     const { hits } = searchTopics(STUDENT_TOPICS, '表の見出し')
-    // 前は「表示」「表紙」にも当たって5件。いまは、表と見出しのある2つと、見出し（大見出し）のある章の入れ替え（5回目の試し 2026-10-30）、動画「表・作品写真」のある作品写真の項目
-    expect(ids(hits)).toEqual(['figure', 'write', 'chapter-order', 'photos'])
+    // 前は「表示」「表紙」にも当たって5件。いまは、表と見出しのある2つと、見出し（大見出し）のある章の入れ替え（5回目の試し 2026-10-30）・
+    // 引用・参考文献（「本文の大見出しとして書く」2026-12-08）、動画「表・作品写真」のある作品写真の項目
+    expect(ids(hits)).toEqual(['figure', 'write', 'chapter-order', 'references', 'photos'])
     expect(marked(highlightParts('表示の大きさ・表紙・素材表・表の見出し', ['表']))).toEqual(['表'])
   })
 

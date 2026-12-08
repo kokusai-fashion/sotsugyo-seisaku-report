@@ -3,7 +3,7 @@ import type { LayoutInfo } from '../layout/measure'
 import { photoCount } from '../model/photos'
 import type { ParagraphBlock, Report } from '../model/types'
 import { untouchedStarter } from '../model/starter'
-import { abstractCapacity, abstractCharCount, type Area, type ReportFinding } from './reportChecks'
+import { abstractCapacity, abstractCharCount, countedBodyPages, type Area, type ReportFinding } from './reportChecks'
 
 /**
  * セルフチェックの指摘を「まだのところ」と「直すところ」に分ける（mockups/v35 ① 案A）。
@@ -147,7 +147,8 @@ export function progressRows(findings: ReportFinding[], ctx: ProgressContext, pe
   } else rows.push({ id: 'cover', label: '表紙', state: 'done', value: '入れました', target: { kind: 'area', area: 'cover' } })
 
   // 本文のページ（足りないときは、本文の最後のページへ）
-  const bodyPages = layout?.bodyPages ?? 0
+  // 本文の「参考文献」などの大見出しの章のページは数えない（countedBodyPages）
+  const bodyPages = layout ? countedBodyPages(report, layout) : 0
   const min = config.body.minPages
   const lastBody: ProgressTarget = { kind: 'area', area: 'body', last: true }
   if (pending) rows.push({ id: 'bodyPages', label: '本文のページ', state: 'pending', value: '確かめています…', target: lastBody })

@@ -176,5 +176,5 @@ const comparableTitle = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
  */
 export function isReferencesTitle(text: string): boolean {
   const t = comparableTitle(text).replace(/^[【［\[〈《<■●◆・]+|[】］\]〉》>:：]+$/g, '')
-  return /^(引用・?参考文献|参考・?引用文献|引用文献|参考文献|参考資料|参考URL|参考サイト|参考文献・資料|参考資料・文献|文献)(一覧|リスト)?$/i.test(t)
+  return /^(引用・?参考文献|参考・?引用文献|引用文献・?参考文献|参考文献・?引用文献|引用(及び|および)参考文献|引用文献|参考文献|参考資料|参考URL|参考サイト|参考文献・資料|参考資料・文献|文献)(一覧|リスト)?$/i.test(t)
 }
