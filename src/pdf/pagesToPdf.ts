@@ -105,13 +105,21 @@ const nextFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
+ * iPhone・iPad の Safari の「文字の自動拡大」を止める CSS（text-size-adjust：100%）。
+ * Safari は、画面より幅の広い所の文字を、読みやすいように勝手に大きくすることがある。複製は原寸（画面より広い）で置くので、
+ * 文の多いページだけ字が大きくなって PDF に写った（2026年12月8日、iPhone の学生の声「ページごとに文字が大きくなる」）。
+ * ほかのブラウザでは何も変わらない
+ */
+const NO_TEXT_AUTOSIZE = '-webkit-text-size-adjust:100%;text-size-adjust:100%'
+
+/**
  * 複製を置く場所。まわりの CSS を受け継がない（all: initial）。画面の左上に、見えないように（透明・いちばん奥）置く
- * （撮るときは複製の見た目だけを写すので、置き場所の透明は写らない）
+ * （撮るときは複製の見た目だけを写すので、置き場所の透明は写らない）。文字の自動拡大は止める（NO_TEXT_AUTOSIZE。中の要素は受け継ぐ）
  */
 function makeHost(): HTMLElement {
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
-  host.style.cssText = 'all:initial;display:block;position:fixed;left:0;top:0;z-index:-1;opacity:0;pointer-events:none'
+  host.style.cssText = `all:initial;display:block;position:fixed;left:0;top:0;z-index:-1;opacity:0;pointer-events:none;${NO_TEXT_AUTOSIZE}`
   document.body.append(host)
   return host
 }
@@ -141,6 +149,9 @@ function printableClone(page: HTMLElement, variables: [string, string][]): HTMLE
     opacity: '1',
     'background-color': '#fff',
     overflow: 'hidden',
+    // 文字の自動拡大を止める（makeHost と同じ。SVG の中でも効くように、複製にも書く）
+    '-webkit-text-size-adjust': '100%',
+    'text-size-adjust': '100%',
   }
   for (const [name, value] of Object.entries(fixed)) clone.style.setProperty(name, value, 'important')
   clone.setAttribute('lang', 'ja')
