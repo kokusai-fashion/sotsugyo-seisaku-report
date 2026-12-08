@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Course } from '../config'
+import type { Course, YearConfig } from '../config'
 import { HOME_ENTRY_CHECK_URL } from '../help/links'
 import { AdminIcon } from './adminIcons'
 import { courseName } from './changes'
 import { assigned, CHECK_COURSE_KEY as COURSE_KEY, doneCount, leftCount, myBlocks, rotate, surnameOf } from './checkView'
 import { server, type CheckField, type CheckRound, type CheckStudent, type CheckView, type Profile } from './server'
+import { useDraftOpener } from './useDraftOpener'
 import { useSlow } from './useWait'
 import { SlowNote, Waiting } from './Wait'
 
@@ -43,6 +44,8 @@ const GROUP_TONES = [
 
 interface Props {
   year: number
+  /** その年度の設定（「原稿」で開く学生の画面に渡す） */
+  config: YearConfig
   /** 見られるコース（先生は担当のコースだけ） */
   courses: Course[]
   me: Profile | null
@@ -54,7 +57,7 @@ interface Props {
   notices?: ReactNode
 }
 
-export function CheckSection({ year, courses, me, adminUrl, admin, phone, notices }: Props) {
+export function CheckSection({ year, config, courses, me, adminUrl, admin, phone, notices }: Props) {
   const myName = me?.name ? surnameOf(me.name) : ''
   const [courseId, setCourseIdState] = useState(() => {
     let saved = ''
@@ -283,11 +286,20 @@ export function CheckSection({ year, courses, me, adminUrl, admin, phone, notice
       <button type="button" role="switch" aria-checked={s[kind]} aria-label={`${s.name}の${label}`} className={`ck-tog${s[kind] ? ' on' : ''}${busy ? ' busy' : ''}`} disabled={busy} onClick={() => void write(s, { kind, on: !s[kind] })} />
     )
   }
+  // 「原稿」：学生の原稿の写しを、学生の画面で別のタブに開く（見るだけ。依頼者の選択 2026-12-08 mockups/v137 案A：PDF の横）
+  const openDraft = useDraftOpener(setError)
   const pdf = (s: CheckStudent) =>
     s.pdf?.url ? (
-      <a className="ck-pdf" href={s.pdf.url} target="_blank" rel="noreferrer">
-        PDF {s.pdf.label}
-      </a>
+      <span className="ck-pdfs">
+        <a className="ck-pdf" href={s.pdf.url} target="_blank" rel="noreferrer">
+          PDF {s.pdf.label}
+        </a>
+        {s.draft && (
+          <button type="button" className="ck-draft" aria-label={`${s.name}の原稿の写しを開く`} title="学生の画面で、原稿の写しを開きます（見るだけ）" onClick={() => openDraft(year, courseId, s.key, config)}>
+            {AdminIcon.draft}原稿
+          </button>
+        )}
+      </span>
     ) : (
       <span className="ck-warn gray">PDF まだ</span>
     )

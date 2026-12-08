@@ -50,6 +50,8 @@ interface Props {
   feedbackDone?: ReactNode
   /** 点検の予定と記録（先生の点検表の自分の行。CheckCard。コースからのお知らせの下に出す） */
   checkCard?: ReactNode
+  /** 原稿の写し（先生が見るだけで開いた。?copy=1）：PDF のボタン・保存の印を出さず、写しであることを書く */
+  copy?: boolean
 }
 
 /**
@@ -243,6 +245,22 @@ export function PageThumbs({ editor, snap, config, onPick, excluded }: { editor:
         </button>
       ))}
     </div>
+  )
+}
+
+/** 原稿の写し（先生が管理ページの点検表の「原稿」から、見るだけで開いた）の、PDF のボタンの代わりのひとこと（mockups/v137） */
+export function CopyNote() {
+  // 狭いときは、ことばの切れ目で折り返す（「原稿」と「には」の間などで切らない）
+  return (
+    <p className="copy-note">
+      これは写しです。
+      <wbr />
+      ここで書き換えても、
+      <wbr />
+      学生の原稿には
+      <wbr />
+      届きません。
+    </p>
   )
 }
 
@@ -610,7 +628,7 @@ export function Tally({ snap, config }: { snap: EditorSnapshot; config: YearConf
   )
 }
 
-export function SidePanel({ editor, snap, config, saveState, drive, driveStopped, onBackup, onExport, exporting, onHelp, onWordImport, onReload, wordTodo, onFeedback, feedbackDone, checkCard }: Props) {
+export function SidePanel({ editor, snap, config, saveState, drive, driveStopped, onBackup, onExport, exporting, onHelp, onWordImport, onReload, wordTodo, onFeedback, feedbackDone, checkCard, copy = false }: Props) {
   const exportSlow = useSlow(!!exporting)
   return (
     <aside className="side">
@@ -625,7 +643,7 @@ export function SidePanel({ editor, snap, config, saveState, drive, driveStopped
           <SideMenu handbookUrl={config.handbookUrl} aiHelpUrl={config.aiHelpUrl} onHelp={onHelp} onBackup={onBackup} onWordImport={onWordImport} onReload={onReload} onFeedback={onFeedback} />
         </div>
         <div className="meta">
-          {drive ? <DriveChipMenu drive={drive} /> : <SaveChip state={saveState} />}
+          {copy ? null : drive ? <DriveChipMenu drive={drive} /> : <SaveChip state={saveState} />}
           <DeadlineChip deadline={config.deadline} />
         </div>
         {driveStopped && <DriveStoppedNote />}
@@ -647,12 +665,19 @@ export function SidePanel({ editor, snap, config, saveState, drive, driveStopped
       </section>
 
       <footer className="side-foot">
-        {/* 押したら、紙面を組み終えるまで（長い原稿では数秒）回る印と「確かめています…」。2秒を過ぎたら、下のひとことを「数秒かかることがあります」に */}
-        <button className="export" disabled={(snap.rendering && !snap.layout) || exporting} onClick={onExport}>
-          {exporting ? <Spinner /> : Icon.pdf}
-          {exporting ? '確かめています…' : 'PDFを書き出す'}
-        </button>
-        {exportSlow ? <p className="export-note slow-note on">数秒かかることがあります</p> : <ExportNote snap={snap} config={config} />}
+        {copy ? (
+          // 原稿の写し（先生が見るだけで開いた）：PDF のボタンの代わりに、写しであることを書く（mockups/v137）
+          <CopyNote />
+        ) : (
+          <>
+            {/* 押したら、紙面を組み終えるまで（長い原稿では数秒）回る印と「確かめています…」。2秒を過ぎたら、下のひとことを「数秒かかることがあります」に */}
+            <button className="export" disabled={(snap.rendering && !snap.layout) || exporting} onClick={onExport}>
+              {exporting ? <Spinner /> : Icon.pdf}
+              {exporting ? '確かめています…' : 'PDFを書き出す'}
+            </button>
+            {exportSlow ? <p className="export-note slow-note on">数秒かかることがあります</p> : <ExportNote snap={snap} config={config} />}
+          </>
+        )}
         {onFeedback && <FeedbackLink onClick={onFeedback} />}
         {/* ソースコードの場所（AGPL-3.0）は、右上のメニューの中（右の欄を詰める：mockups/v110 案C） */}
       </footer>

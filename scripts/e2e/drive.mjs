@@ -210,7 +210,7 @@ await withEdge(async (browser) => {
     const shown = await pc.page.evaluate(() => document.querySelector('.modal')?.textContent ?? '')
     await pc.page.screenshot({ path: 'poc-output/e2e/drive-pdf-copy.png' })
     // 残っていたエラーの数と中身（点検表の「知らせ」用）。数は 0 以上、中身は数より多くない（同じ指摘は1つにまとめる）
-    const { errorCount, errors, ...rest } = copy.data ?? {}
+    const { errorCount, errors, draft, ...rest } = copy.data ?? {}
     const errorsOk = Number.isInteger(errorCount) && errorCount >= 0 && Array.isArray(errors) && errors.length <= errorCount && (errorCount === 0) === (errors.length === 0) && errors.every((t) => typeof t === 'string' && /^[^：]+：/.test(t))
     check(
       'PDF を書き出すと、同じ PDF の控えを1つだけ、学科の窓口に送る（いまのログインの許可・年度・コース・表紙の学籍番号と氏名・残っていたエラー・PDF。JSON を text/plain で、cookie なし）',
@@ -225,6 +225,21 @@ await withEdge(async (browser) => {
         !copy.cookie,
       JSON.stringify({ ...copy, data: { ...copy.data, token: copy.data?.token === expected.token ? '（いまの許可）' : copy.data?.token } }),
     )
+    // 原稿の写し（点検表の「原稿」：mockups/v137）：今の原稿と、使っている写真の大きさだけ（写真そのものは送らない）
+    {
+      let parsed = null
+      try {
+        parsed = JSON.parse(draft)
+      } catch {
+        parsed = null
+      }
+      const now = await pc.page.evaluate(() => JSON.stringify(window.__editor.getSnapshot().report))
+      check(
+        'PDF の控えと一緒に、原稿の写し（今の原稿と写真の大きさ。写真は入れない）を送る',
+        !!parsed && parsed.v === 1 && parsed.kind === 'pdf' && JSON.stringify(parsed.report) === now && Array.isArray(parsed.images) && parsed.images.every((i) => /^[\w-]+$/.test(i.id) && i.w > 0 && i.h > 0 && Object.keys(i).length === 3) && !/data:image|blob:/.test(draft),
+        typeof draft === 'string' ? `${draft.length}字 ${draft.slice(0, 120)}` : String(draft),
+      )
+    }
     check('控えを送ったことは、学生の画面（PDF の窓）には出さない', !/控え|先生のフォルダ/.test(shown), shown)
     const own = drive.pdfs()
     check(
@@ -299,6 +314,32 @@ await withEdge(async (browser) => {
         '前に作った（エラーの分からない）PDF：そのあと原稿を変えていなければ、開き直したときに今のエラーを PDF の日時つきで送る。変えたあとの PDF なら送らない',
         notSent && sentBack && backfills().length === before + 1 && back.pdfAt === pdfAt && back.studentId === '00ZZ901' && back.errorCount === 1 && back.errors?.[0]?.includes('「製作」ではなく「制作」'),
         JSON.stringify({ notSent, pdfAt, back: { ...back, token: back.token ? '（許可）' : '' } }),
+      )
+      // 原稿の写しがまだない（この仕組みの前に PDF を作った）：開き直したときに、今の原稿の写しを1回だけ送る（写しがあれば送らない）
+      const draftPosts = () => drive.apiPosts.filter((p) => p.action === 'draftCopy')
+      const draftsBefore = draftPosts().length
+      drive.lastPdf = { at: pdfAt, errorsKnown: true, draft: true }
+      n = asked()
+      await reopen()
+      await until(() => asked() > n, 30000)
+      await sleep(6000)
+      const draftNotSent = draftPosts().length === draftsBefore
+      drive.lastPdf = { at: pdfAt, errorsKnown: true, draft: false }
+      await reopen()
+      const draftSent = await until(() => draftPosts().length > draftsBefore, 60000)
+      await sleep(3000)
+      const post = draftPosts().at(-1) ?? {}
+      let opened = null
+      try {
+        opened = JSON.parse(post.draft)
+      } catch {
+        opened = null
+      }
+      const nowReport = await pc.page.evaluate(() => JSON.stringify(window.__editor.getSnapshot().report))
+      check(
+        '原稿の写しがまだない学生は、開き直したときに今の原稿の写し（「ツールを開いたとき」）を1回だけ送る。写しがあれば送らない',
+        draftNotSent && draftSent && draftPosts().length === draftsBefore + 1 && post.studentId === '00ZZ901' && post.year === JSON.parse(nowReport).fiscalYear && !!post.token && opened?.kind === 'open' && JSON.stringify(opened?.report) === nowReport,
+        JSON.stringify({ draftNotSent, draftSent, count: draftPosts().length - draftsBefore, kind: opened?.kind, year: post.year }),
       )
       drive.lastPdf = null
     }

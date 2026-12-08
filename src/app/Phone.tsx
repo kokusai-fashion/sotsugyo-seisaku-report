@@ -15,7 +15,7 @@ import { ShapeFace, TableShapeSheet } from './tableShape'
 import { SHAPE_TEXTS } from './tableShapeTexts'
 import { BackupLabel } from './dialogs'
 import { Spinner } from './Busy'
-import { CheckBody, CourseNotice, DeadlineChip, DriveStoppedNote, ExportNote, FeedbackLink, HelpButton, PageThumbs, SaveChip, SourceNotice, Tally } from './SidePanel'
+import { CheckBody, CopyNote, CourseNotice, DeadlineChip, DriveStoppedNote, ExportNote, FeedbackLink, HelpButton, PageThumbs, SaveChip, SourceNotice, Tally } from './SidePanel'
 import { checkSummary } from './checkSummary'
 import { keepFocus, PAGE_CONTEXT, pageName, swallowSecondClick, touchPrimary, useBandSide, useTouchLandscape } from './uiShared'
 import { DriveChip, DriveMenu, type DriveControls } from './DriveUi'
@@ -780,10 +780,12 @@ interface Props {
   feedbackDone?: ReactNode
   /** 点検の予定と記録（先生の点検表の自分の行。メニューの中、コースからのお知らせの下） */
   checkCard?: ReactNode
+  /** 原稿の写し（先生が見るだけで開いた。?copy=1）：PDF のボタン・保存の印を出さず、写しであることを書く */
+  copy?: boolean
 }
 
 /** スマホ版の、紙面のまわりの部品（紙面そのものは App の .stage） */
-export function PhoneChrome({ editor, snap, config, saveState, drive, driveStopped, onBackup, onExport, exporting, onHelp, sheetHostRef, onWordImport, onReload, wordTodo, checkRequest, direct, guiding = false, onFeedback, feedbackDone, checkCard }: Props) {
+export function PhoneChrome({ editor, snap, config, saveState, drive, driveStopped, onBackup, onExport, exporting, onHelp, sheetHostRef, onWordImport, onReload, wordTodo, checkRequest, direct, guiding = false, onFeedback, feedbackDone, checkCard, copy = false }: Props) {
   const [sheet, setSheet] = useState<SheetKind>(null)
   const close = () => setSheet(null)
   // checkRequest が増えたら、チェックの欄を開く（描く途中で合わせる。React の「前の値と比べて state を変える」書き方）
@@ -814,7 +816,7 @@ export function PhoneChrome({ editor, snap, config, saveState, drive, driveStopp
           <div className="title">{config.reportName}</div>
           <div className="sub">{pageName(snap)}</div>
         </div>
-        {drive ? <DriveChip drive={drive} compact /> : <SaveChip state={saveState} compact />}
+        {copy ? null : drive ? <DriveChip drive={drive} compact /> : <SaveChip state={saveState} compact />}
         {/* ≡ の左に「戻す」「やり直す」（mockups/v39 案A）。段落などをタップしていなくても戻せる（パソコンの左の道具と同じ動き）。
             書く欄を開いている間は出さない（書く欄の中に同じものがあり、2か所に出さない） */}
         {!snap.editingId && (
@@ -889,7 +891,7 @@ export function PhoneChrome({ editor, snap, config, saveState, drive, driveStopp
           {PhoneIcon.check}チェック
           {!snap.pageChecksPending && warnOnly && <i className="badge warn-dot" role="img" aria-label="要確認があります" />}
         </button>
-        <button className="nav-pdf" onClick={onExport} disabled={exporting}>
+        <button className="nav-pdf" onClick={onExport} disabled={exporting || copy}>
           {exporting ? <Spinner /> : Icon.pdf}
           {exporting ? '確認中…' : 'PDF'}
         </button>
@@ -916,23 +918,29 @@ export function PhoneChrome({ editor, snap, config, saveState, drive, driveStopp
         <Sheet title="セルフチェック" extra={<Tally snap={snap} config={config} />} onClose={close}>
           {wordTodo?.(close)}
           <CheckBody editor={editor} snap={snap} config={config} onPick={close} />
-          <button
-            className="export"
-            onClick={() => {
-              close()
-              onExport()
-            }}
-          >
-            {Icon.pdf}PDFを書き出す
-          </button>
-          {/* PDF のボタンの下のひとこと（右の欄と同じ。mockups/v35 ① 案A） */}
-          <ExportNote snap={snap} config={config} />
+          {copy ? (
+            <CopyNote />
+          ) : (
+            <>
+              <button
+                className="export"
+                onClick={() => {
+                  close()
+                  onExport()
+                }}
+              >
+                {Icon.pdf}PDFを書き出す
+              </button>
+              {/* PDF のボタンの下のひとこと（右の欄と同じ。mockups/v35 ① 案A） */}
+              <ExportNote snap={snap} config={config} />
+            </>
+          )}
         </Sheet>
       )}
       {sheet === 'menu' && (
         <Sheet title={config.reportName} extra={<span className="brand-sub">{config.fiscalYear}年度</span>} onClose={close}>
           <div className="meta">
-            {drive ? <DriveChip drive={drive} /> : <SaveChip state={saveState} />}
+            {copy ? null : drive ? <DriveChip drive={drive} /> : <SaveChip state={saveState} />}
             <DeadlineChip deadline={config.deadline} />
           </div>
           {drive && <DriveMenu drive={drive} inline onDone={close} />}

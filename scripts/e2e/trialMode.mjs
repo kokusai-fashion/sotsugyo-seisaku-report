@@ -131,7 +131,12 @@ export async function trialModeAdmin(browser, check) {
   await trial.screenshot({ path: `${OUT}/3-trial-reset.png` })
 
   // 学生の原稿（ふだんの入れ物）は、そのまま。お試しの原稿は、お試しの入れ物に
-  check('ふだんの入れ物の学生の原稿は変わらない（お試しの原稿は、お試しの入れ物にだけ）', (await savedName(trial, 'sotsugyo-seisaku-report')) === '本物の学生' && (await savedName(trial, 'sotsugyo-seisaku-report-trial')) === '文化　花子')
+  {
+    // 見本に戻した原稿は、少しあとに保存される（すぐ読むと、前の「試した名前」のことがあった：2026-12-08）
+    for (let i = 0; i < 20 && (await savedName(trial, 'sotsugyo-seisaku-report-trial')) !== '文化　花子'; i++) await sleep(250)
+    const stored = { own: await savedName(trial, 'sotsugyo-seisaku-report'), trial: await savedName(trial, 'sotsugyo-seisaku-report-trial') }
+    check('ふだんの入れ物の学生の原稿は変わらない（お試しの原稿は、お試しの入れ物にだけ）', stored.own === '本物の学生' && stored.trial === '文化　花子', JSON.stringify(stored))
+  }
   const outside = await outsideRequests(trial)
   check('お試しのタブは、開発サーバーのほかにつながない（Google・Apps Script など）', outside.length === 0, outside.slice(0, 3).join(' '))
 

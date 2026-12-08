@@ -65,6 +65,8 @@ export interface CheckStudent {
   /** 所属（等分するコースは「1班」など。使わないコースは ''） */
   group: string
   pdf: { url: string; label: string } | null
+  /** 原稿の写し（ツール用のデータ）が届いているか。点検表の「原稿」から開ける（mockups/v137） */
+  draft?: boolean
   note: string
   /** 「エラー 3件」のとき、ポインタを重ねると出る中身（点検表のセルのメモと同じ。ほかは ''） */
   noteDetail?: string
@@ -95,6 +97,13 @@ export interface CheckView {
   /** 並び順で等分する数（しないコースは 0） */
   split: number
   assignment: Assignment | null
+}
+
+/** 原稿の写しのファイルの中身（text：src/drive/draftCopy.ts の形の JSON） */
+export interface DraftCopyFile {
+  text: string
+  name: string
+  studentId: string
 }
 
 /** 点検表の画面から書く欄 */
@@ -202,6 +211,8 @@ export interface AdminServer {
   getCheckView(year: number, courseId: string): Promise<CheckView>
   /** 「今すぐ更新」：10分ごとの写しを待たずに、いま名簿から点検表に写して、中身を返す */
   refreshCheckView(year: number, courseId: string): Promise<CheckView>
+  /** 原稿の写し（学生のツールのデータ。PDF を作ったとき・ツールを開いたときに届く）。見られる人は PDF と同じ */
+  getDraftCopy(year: number, courseId: string, studentId: string): Promise<DraftCopyFile>
   /** 点検表の画面から1つの欄を書く。返り値は、その学生の書いたあとの行 */
   setCheckCell(year: number, courseId: string, studentId: string, field: CheckField): Promise<CheckStudent | null>
   /** 担当の割り振りを保存して、点検表に入れる。返り値は入れたあとの中身 */
@@ -294,6 +305,7 @@ function appsScriptServer(): AdminServer {
     setMemberProfile: (email, name, courseId) => call('setMemberProfile', email, name, courseId),
     getCheckView: (year, courseId) => call('getCheckView', year, courseId),
     refreshCheckView: (year, courseId) => call('refreshCheckView', year, courseId),
+    getDraftCopy: (year, courseId, studentId) => call('getDraftCopy', year, courseId, studentId),
     setCheckCell: (year, courseId, studentId, field) => call('setCheckCell', year, courseId, studentId, field),
     saveAssignment: (year, courseId, assignment) => call('saveAssignment', year, courseId, assignment),
     getMembers: () => call('getMembers'),

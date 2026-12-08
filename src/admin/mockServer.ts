@@ -178,6 +178,30 @@ function loadOrderModes(): Record<string, boolean> {
   }
   return {}
 }
+/** 見本の原稿。開発中・自動テスト用にまとめた版（scripts/e2e/serveBuilt.mjs が返す）は、手元にある本番の見本（git に入れないファイル gas/trial-sample.private.json）を使う。なければ開発用の小さな見本 */
+async function trialSample(): Promise<unknown> {
+  if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
+    const local = await fetch('/gas/trial-sample.private.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+    if (local) return local
+  }
+  return clone(DEV_TRIAL_SAMPLE)
+}
+
+/** 見本の写真の大きさ（ツールの public/trial/ から読む。長い辺は maxPx まで。読めなければ 1200×900） */
+function mockImageSize(file: string, maxPx: number): Promise<{ w: number; h: number }> {
+  return new Promise((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      const scale = Math.min(1, maxPx / Math.max(img.naturalWidth, img.naturalHeight, 1))
+      resolve({ w: Math.max(1, Math.round(img.naturalWidth * scale)), h: Math.max(1, Math.round(img.naturalHeight * scale)) })
+    }
+    img.onerror = () => resolve({ w: 1200, h: 900 })
+    img.src = `${import.meta.env.BASE_URL}trial/${file}`
+  })
+}
+
 /**
  * 点検表の並び（本番の studentList_ と同じ形。並べ替えてあればその順、あとから来た学生は決まった順で後ろに）。
  * 所属のあるコースは、試験用の学生に、登録した所属を順に割り当てる（最後の学生は、まだ選んでいない）
@@ -268,6 +292,8 @@ export function createMockServer(): AdminServer {
         name: e.name,
         group: e.group,
         pdf: i % 6 === 5 ? null : { url: 'about:blank#pdf', label: `12/${10 + (i % 7)}` },
+        // 原稿の写し：PDF のある学生（ただし1人おきの1人は、前に PDF を作って、まだツールを開いていない＝写しがない）
+        draft: i % 6 !== 5 && i % 6 !== 4,
         note: i % 6 === 5 ? 'PDF まだ' : i % 6 === 2 ? 'エラー 2件' : '',
         noteDetail: i % 6 === 2 ? ['12/7 に作った PDF に残っていたエラー', '・本文：大見出しが入力されていない', '・表紙：サブタイトルが入っていない'].join('\n') : '',
         rounds: MOCK_ROUNDS.map((l) => roundCell(c.rounds?.[l] ?? '')),
@@ -529,6 +555,23 @@ export function createMockServer(): AdminServer {
       requireCourseAccess(store, courseId)
       return checkView(store, year, courseId)
     },
+    // 原稿の写し：見本の原稿（getTrialSample と同じ）を、その学生の名前で返す（写真の大きさは、見本の写真から読む）
+    async getDraftCopy(year, courseId, studentId) {
+      await wait()
+      const store = load()
+      requireTeacher(store)
+      requireSavedCourse(store, year, courseId)
+      requireCourseAccess(store, courseId)
+      const view = checkView(store, year, courseId)
+      const index = view.students.findIndex((s) => s.key === studentId)
+      const student = view.students[index]
+      if (!student?.draft) throw new Error('この学生の原稿の写しは、まだ届いていません（学生が次に PDF を作るか、ツールを開くと届きます）')
+      const sample = (await trialSample()) as typeof DEV_TRIAL_SAMPLE
+      const report = { ...sample.report, fiscalYear: year, basicInfo: { ...sample.report.basicInfo, studentId: student.key, name: student.name, courseId } }
+      const images = await Promise.all(sample.images.map(async ({ id, file, maxPx }) => ({ id, ...(await mockImageSize(file, maxPx)) })))
+      const at = new Date(year, 11, 10 + (index % 7), 14, 5)
+      return { text: JSON.stringify({ v: 1, kind: index % 2 ? 'open' : 'pdf', at: at.toISOString(), report, images }), name: student.name, studentId: student.key }
+    },
     async setCheckCell(year, courseId, studentId, field: CheckField) {
       await wait()
       const store = load()
@@ -622,14 +665,7 @@ export function createMockServer(): AdminServer {
     async getTrialSample() {
       await wait()
       requireTeacher(load())
-      // 開発中・自動テスト用にまとめた版（scripts/e2e/serveBuilt.mjs が返す）は、手元にある本番の見本（git に入れないファイル gas/trial-sample.private.json）を使う。なければ開発用の小さな見本
-      if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
-        const local = await fetch('/gas/trial-sample.private.json')
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
-        if (local) return local
-      }
-      return clone(DEV_TRIAL_SAMPLE)
+      return trialSample()
     },
     async getFeedback() {
       await wait()

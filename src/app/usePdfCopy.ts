@@ -1,14 +1,26 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { DriveSync } from '../drive/driveSync'
+import { draftCopyOf, draftCopyText } from '../drive/draftCopy'
 import { PDF_COPY_MAX_BYTES, pdfCopyPayload, postPdfCopy, type PdfErrors } from '../drive/pdfCopy'
+import { allImages } from '../model/storage'
 import type { Report } from '../model/types'
 import type { BuiltPdf } from '../pdf/exportPdf'
 
 /** 送り先：年度の設定と同じ、学科の Apps Script の窓口 */
 const API_URL = import.meta.env.VITE_CONFIG_API_URL as string | undefined
 
+/** PDF を作ったときの原稿の写し（drive/draftCopy.ts。写真は大きさだけ）。作れなければ null（PDF の控えだけ送る） */
+async function draftText(report: Report): Promise<string | null> {
+  try {
+    return draftCopyText(draftCopyOf(report, await allImages(), 'pdf'))
+  } catch (e) {
+    console.warn('原稿の写しを作れませんでした：', e instanceof Error ? e.message : e)
+    return null
+  }
+}
+
 /**
- * 書き出した PDF の控えを、先生のドライブのフォルダに送る（drive/pdfCopy.ts）。
+ * 書き出した PDF の控えを、先生のドライブのフォルダに送る（drive/pdfCopy.ts）。原稿の写しも一緒に送る（drive/draftCopy.ts。依頼者の選択 2026-12-08）。
  * ドライブにログインして使っているときだけ（この端末だけに保存するとき・?nodrive・管理ページでドライブ保存を止めているときは送らない）。
  * 学生の画面には何も出さない（決まったこと）。混んでいる・つながらないときは、少し待って送り直す（drive/pdfCopy.ts）。それでも送れなかったら、開発ツールのコンソールにだけ書く。
  * - onStart：「PDF を保存する（作る）」を押したとき。許可が切れそうなら延ばしておく（パソコンだけ）
@@ -39,7 +51,7 @@ export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
       }
       waiting.current = null
       try {
-        await postPdfCopy(API_URL, await pdfCopyPayload(token.accessToken, report, pdf, errors))
+        await postPdfCopy(API_URL, await pdfCopyPayload(token.accessToken, report, pdf, errors, await draftText(report)))
       } catch (e) {
         console.error('PDF の控えを先生のフォルダに送れませんでした：', e instanceof Error ? e.message : e)
       }

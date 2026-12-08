@@ -33,6 +33,7 @@
  * - touchAfterFinal：最終提出可のあとに原稿を書き換えた。名簿の「書き換え日時」と、点検表の「知らせ」に書く
  * - pdfCopy（前からある）：名簿にも、PDF の ID と日時と、残っていたエラーを書く
  * - pdfErrors：エラーの分からない前の PDF の、残っていたエラー（そのあと原稿を変えていないとき、ツールがあとから送る。依頼者の選択 2026-12-07）
+ * - draftCopy：原稿の写しのない学生（2026-12-08 より前に PDF を作った）の、今の原稿の写し（ツールが開いたときに1回送る。依頼者の選択 2026-12-08）
  * どれも pdfCopy と同じログインの確かめ（学生のアカウントは、学籍番号がアカウントと同じであること）。
  * 教職員のアカウントで試したときは、学生の行を書き換えないよう「staff:アドレス」の行にする（点検表には載らない：依頼者の選択 2026-11-09。checkStatus は staff: true・許可を使わない形で返す）。
  * 点検表（コースごとのスプレッドシート）は、管理ページの仕掛け（gas/admin-project の syncCheckSheets）が名簿から作る。
@@ -54,6 +55,13 @@ const DOMAIN = /*DOMAIN*/ ''
 const PDF_MAX_BYTES = 40 * 1024 * 1024
 /** 上限の PDF を base64 にしたときの文字数 */
 const PDF_MAX_BASE64 = Math.ceil(PDF_MAX_BYTES / 3) * 4
+/**
+ * 原稿の写し（学生のツールの src/drive/draftCopy.ts の JSON。写真は大きさだけ）の文字数の上限（ツールの DRAFT_COPY_MAX_CHARS と同じ。ふつうは数十 KB）。
+ * 先生が管理ページの点検表の「原稿」から、学生の原稿を見るだけで開く（依頼者の選択 2026-12-08 mockups/v137）
+ */
+const DRAFT_MAX_CHARS = 3000000
+/** 原稿の写しを置くフォルダ（PDF の控えのフォルダの、年度のフォルダの中。学生ごとに1つのファイル） */
+const DRAFT_FOLDER = '原稿の写し（ツール用）'
 const FOLDER_MIME = 'application/vnd.google-apps.folder'
 /** 学籍番号の形（学生用ツールの src/model/account.ts と同じ。年度の設定で形式を決めていれば、そちらを使う） */
 const DEFAULT_STUDENT_ID = /^\d{2}[A-Z]{2,3}\d{3,4}$/
@@ -174,10 +182,11 @@ function doPost(e) {
     else if (request.action === 'checkStatus') body = checkStatus_(request)
     else if (request.action === 'touchAfterFinal') body = touchAfterFinal_(request)
     else if (request.action === 'pdfErrors') body = pdfErrors_(request)
+    else if (request.action === 'draftCopy') body = draftCopy_(request)
     else body = { ok: false, error: '知らない操作です' }
   } catch (err) {
     // ドライブなどの思いがけないエラー：くわしいこと（フォルダの ID など）は返さず、ここの記録にだけ残す
-    const roster = ['register', 'checkStatus', 'touchAfterFinal', 'pdfErrors'].indexOf(request && request.action) >= 0
+    const roster = ['register', 'checkStatus', 'touchAfterFinal', 'pdfErrors', 'draftCopy'].indexOf(request && request.action) >= 0
     console.error((roster ? '名簿・点検表を読み書きできませんでした：' : 'PDF の控えを保存できませんでした：') + String(err && err.message ? err.message : err))
     body = { ok: false, error: roster ? '名簿・点検表を読み書きできませんでした（スプレッドシートのエラー）' : 'PDF の控えを保存できませんでした（ドライブのエラー）' }
   }
@@ -188,7 +197,7 @@ function doPost(e) {
 /** 届いた中身（JSON）。読めなければ空。大きすぎれば、読まずに tooLarge */
 function parseRequest_(e) {
   const text = e && e.postData ? String(e.postData.contents || '') : ''
-  if (text.length > PDF_MAX_BASE64 + 100000) return { tooLarge: true }
+  if (text.length > PDF_MAX_BASE64 + DRAFT_MAX_CHARS + 100000) return { tooLarge: true }
   try {
     const request = JSON.parse(text)
     return request && typeof request === 'object' && !Array.isArray(request) ? request : {}
@@ -246,10 +255,20 @@ function pdfCopy_(request) {
   const key = year + ':' + (accountId || 'staff:' + email)
   const description = '卒業制作報告書ツールから送られた PDF\n送った人：' + email + '\n送った日時：' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm')
   const fileId = savePdf_(folderId, year, courseName, fileName, key, Utilities.newBlob(bytes, 'application/pdf', fileName), description)
+  // 原稿の写し（前の版のツールは送らない。置けなくても、PDF の控えは置けているので続ける）
+  let draftId = ''
+  if (request.draft !== undefined) {
+    try {
+      draftId = validDraft_(request.draft) ? saveDraft_(folderId, year, draftFileName_(fileName), key, request.draft, draftDescription_('PDF を作ったとき', email)) : ''
+      if (!draftId) console.warn('原稿の写しの形が正しくないので、置きませんでした')
+    } catch (err) {
+      console.error('原稿の写しを置けませんでした：' + String(err && err.message ? err.message : err))
+    }
+  }
   // 学生の名簿にも、最後に送った PDF の控えを書く（点検表の「最新 PDF」。docs/設計_許可の仕組み.md）。
   // 名簿に書けなくても、PDF の控えは置けているので ok を返す（くわしいことは、ここの記録にだけ）
   try {
-    notePdfInRoster_(year, accountId || 'staff:' + email, !accountId, course ? course.id : '', name, fileId, pdfErrorsText_(request))
+    notePdfInRoster_(year, accountId || 'staff:' + email, !accountId, course ? course.id : '', name, fileId, pdfErrorsText_(request), draftId)
   } catch (err) {
     console.error('名簿に PDF の控えを書けませんでした：' + String(err && err.message ? err.message : err))
   }
@@ -390,6 +409,47 @@ function savePdf_(rootId, year, courseName, fileName, key, blob, description) {
   }
   resource.parents = [courseId]
   resource.mimeType = 'application/pdf'
+  return Drive.Files.create(resource, blob, { supportsAllDrives: true, fields: 'id' }).id
+}
+
+/** 原稿の写しの形か（JSON の文字で、上限以内。形の版と原稿がある。中身は、見るときにツールが確かめ直す） */
+function validDraft_(text) {
+  if (typeof text !== 'string' || !text || text.length > DRAFT_MAX_CHARS) return false
+  try {
+    const value = JSON.parse(text)
+    return !!value && typeof value === 'object' && value.v === 1 && !!value.report && typeof value.report === 'object' && Array.isArray(value.report.body)
+  } catch (err) {
+    return false
+  }
+}
+
+/** 原稿の写しのファイル名（PDF の控えと同じ名前で、終わりを .json に。例：00ZZ0123_文化花子.json） */
+function draftFileName_(pdfName) {
+  return String(pdfName).replace(/\.pdf$/, '') + '.json'
+}
+
+/** 原稿の写しのファイルの説明（いつの写しか・送った人） */
+function draftDescription_(when, email) {
+  return '卒業制作報告書ツールの原稿の写し（' + when + '。写真は入っていません）\n送った人：' + email + '\n送った日時：' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm')
+}
+
+/**
+ * 原稿の写しを置く（年度のフォルダの中の「原稿の写し（ツール用）」。学生ごとに1つのファイル：印 draftKey）。
+ * 前に置いたこの学生のファイルがあれば、その中身を新しい版にする（いちばん新しいものだけを見る。前の版はドライブに残る）。ファイルの ID を返す
+ */
+function saveDraft_(rootId, year, fileName, key, text, description) {
+  const root = Drive.Files.get(rootId, { fields: 'id,mimeType,trashed', supportsAllDrives: true })
+  if (!root || root.mimeType !== FOLDER_MIME || root.trashed) throw new Error('PDF の控えを置くフォルダが見つかりません')
+  const folderId = folderIn_(folderIn_(rootId, yearFolderName_(year)), DRAFT_FOLDER)
+  const blob = Utilities.newBlob(text, 'application/json', fileName)
+  const resource = { name: fileName, description: description, appProperties: { draftKey: key } }
+  const file = listFiles_(q_(folderId) + ' in parents and appProperties has { key=' + q_('draftKey') + ' and value=' + q_(key) + ' } and trashed = false')[0]
+  if (file) {
+    Drive.Files.update(resource, file.id, blob, { supportsAllDrives: true, fields: 'id' })
+    return file.id
+  }
+  resource.parents = [folderId]
+  resource.mimeType = 'application/json'
   return Drive.Files.create(resource, blob, { supportsAllDrives: true, fields: 'id' }).id
 }
 
@@ -566,7 +626,7 @@ function errorLog_(request) {
 
 const SHEET_ROSTER = '学生の名簿'
 /** 学生の名簿の列（管理ページ gas/admin-project/Code.js の ROSTER_HEADER と同じ）。年度と学籍番号で1行 */
-const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー']
+const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー', '原稿の写し']
 /** 名簿の列の番号（0 から。管理ページの ROSTER と同じ） */
 /**
  * group：所属（制作グループなど。依頼者の選択 2026-11-09 mockups/v119）。groupAt：所属を決めた日時（ISO の文字。学生が選んだ・先生が直した）。
@@ -577,7 +637,10 @@ const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セ
  * pdfErrors：最後に送った PDF を作ったときに残っていた「直すところ」のエラー（1行目が数、2行目から指摘の名前。なければ空）。
  * 点検表の「知らせ」の「エラー 3件」と、そのセルのメモ（依頼者の選択 2026-12-07 案1）。前の名簿にはない列なので、いちばん右に足した
  */
-const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13, pdfErrors: 14 }
+/**
+ * draftId：原稿の写し（JSON）のファイルの ID（依頼者の選択 2026-12-08。管理ページの点検表の「原稿」から開く）。前の名簿にはない列なので、いちばん右に足した
+ */
+const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13, pdfErrors: 14, draftId: 15 }
 /** 管理ページが作った点検表の一覧（年度・コース・スプレッドシートの ID） */
 const SHEET_CHECK_SHEETS = '点検表'
 /** 点検表の中のシートの名前（なければ、いちばん左のシート） */
@@ -646,7 +709,7 @@ function signedIn_(request, year) {
   const accountId = studentIdOf_(sender.email, config ? config.studentIdPattern : null)
   const asked = studentId.trim().toUpperCase()
   if (accountId && asked && asked !== accountId) return { ok: false, error: '学籍番号が、ログインしたアカウントと違います' }
-  return { ok: true, key: accountId || 'staff:' + sender.email, staff: !accountId, config: config }
+  return { ok: true, key: accountId || 'staff:' + sender.email, staff: !accountId, config: config, email: sender.email }
 }
 
 /** 名簿の、その年度・鍵の行（{ index：シートの行番号, values }。なければ null） */
@@ -777,7 +840,7 @@ function register_(request) {
  * PDF の控えを置いたあと、名簿の「PDF の ID・日時」を書く（行がなければ作る：コースと、氏名を姓・名に分けて）。
  * 教職員の試し（staff）は、名簿にない（register していない）なら書かない（点検表に試しの行を増やさない）
  */
-function notePdfInRoster_(year, key, staff, courseId, name, fileId, errorsText) {
+function notePdfInRoster_(year, key, staff, courseId, name, fileId, errorsText, draftId) {
   if (!fileId) return
   withLock_(() => {
     const sheet = sheetWithHeader_(SHEET_ROSTER, ROSTER_HEADER)
@@ -787,6 +850,7 @@ function notePdfInRoster_(year, key, staff, courseId, name, fileId, errorsText) 
       sheet.getRange(found.index, ROSTER.pdfId + 1, 1, 2).setValues([[text_(fileId), now]])
       sheet.getRange(found.index, ROSTER.updatedAt + 1).setValue(now)
       sheet.getRange(found.index, ROSTER.pdfErrors + 1).setValue(text_(errorsText))
+      if (draftId) sheet.getRange(found.index, ROSTER.draftId + 1).setValue(text_(draftId))
       return
     }
     if (staff || !courseId) return
@@ -799,6 +863,7 @@ function notePdfInRoster_(year, key, staff, courseId, name, fileId, errorsText) 
     row[ROSTER.pdfAt] = now
     row[ROSTER.updatedAt] = now
     row[ROSTER.pdfErrors] = text_(errorsText)
+    row[ROSTER.draftId] = text_(draftId || '')
     sheet.appendRow(row)
   })
 }
@@ -959,7 +1024,40 @@ function lastPdfOf_(found) {
   if (!found || !String(found.values[ROSTER.pdfId] || '').trim()) return null
   const at = found.values[ROSTER.pdfAt]
   if (!(at instanceof Date) || isNaN(at.getTime())) return null
-  return { at: at.toISOString(), errorsKnown: String(found.values[ROSTER.pdfErrors] === undefined || found.values[ROSTER.pdfErrors] === null ? '' : found.values[ROSTER.pdfErrors]).trim() !== '' }
+  const cell = (i) => String(found.values[i] === undefined || found.values[i] === null ? '' : found.values[i]).trim()
+  return { at: at.toISOString(), errorsKnown: cell(ROSTER.pdfErrors) !== '', draft: cell(ROSTER.draftId) !== '' }
+}
+
+/**
+ * 学生のツールから届く（原稿の写しのない学生の、今の原稿の写し。PDF を作ったことがあり、名簿に写しがないとき、ツールが開いたときに1回）：
+ * { action: 'draftCopy', token, year, studentId, draft（JSON の文字） }。名簿の「原稿の写し」がまだ空のときだけ置く（PDF を作ったときの写しを上書きしない）。
+ * 教職員の試しは置かない（点検表に載らないため）
+ */
+function draftCopy_(request) {
+  const year = String(request.year)
+  if (!/^\d{4}$/.test(year) || !validDraft_(request.draft)) return { ok: false, error: '送られた内容の形が正しくありません' }
+  const who = signedIn_(request, year)
+  if (!who.ok) return who
+  if (who.staff) return { ok: true, saved: false }
+  const folderId = pdfRootId_()
+  if (!folderId) return { ok: false, error: 'PDF の控えを置くフォルダが未設定' }
+  const roster = SpreadsheetApp.openById(sheetId_()).getSheetByName(SHEET_ROSTER)
+  const found = roster ? rosterRow_(roster, year, who.key) : null
+  const last = lastPdfOf_(found)
+  if (!last || last.draft) return { ok: true, saved: false }
+  const name = [found.values[ROSTER.familyName], found.values[ROSTER.givenName]].map((v) => String(v === undefined || v === null ? '' : v)).join('')
+  const config = who.config
+  // ファイルの鍵は、PDF を作ったときの写しと同じ（年度と学籍番号。同じファイルになる）
+  const draftId = saveDraft_(folderId, year, draftFileName_(pdfFileName_(who.key, name, config && config.reportName, false)), year + ':' + who.key, request.draft, draftDescription_('ツールを開いたとき', who.email))
+  return withLock_(() => {
+    // 置いている間に、PDF を作ったときの写しが届いていたら、そちらのまま（同じファイルなので、中身は届いた順の新しい方）
+    const sheet = sheetWithHeader_(SHEET_ROSTER, ROSTER_HEADER)
+    const again = rosterRow_(sheet, year, who.key)
+    const now = lastPdfOf_(again)
+    if (!now || now.draft) return { ok: true, saved: false }
+    sheet.getRange(again.index, ROSTER.draftId + 1).setValue(text_(draftId))
+    return { ok: true, saved: true }
+  })
 }
 
 /**

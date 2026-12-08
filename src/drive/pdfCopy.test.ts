@@ -33,6 +33,12 @@ describe('PDF の控えの中身', () => {
     expect(payload).toMatchObject({ errorCount: 3, errors: ['本文：大見出しが入力されていない（2か所）', '表紙：サブタイトルが入っていない'] })
   })
 
+  it('原稿の写し（mockups/v137）があれば入れる（作れなかったときは入れない）', async () => {
+    const report = createReport(currentConfig, currentConfig.courses[0].id)
+    expect(await pdfCopyPayload('token-1', report, pdfBlob(), undefined, '{"v":1}')).toMatchObject({ draft: '{"v":1}' })
+    expect('draft' in (await pdfCopyPayload('token-1', report, pdfBlob(), undefined, null))).toBe(false)
+  })
+
   it('送る指摘の名前は20まで・1つ100字まで（数はすべて数える）', () => {
     const errors = pdfErrorsOf(Array.from({ length: 25 }, (_, i) => `本文：指摘${i}${'あ'.repeat(120)}`))
     expect(errors.count).toBe(25)

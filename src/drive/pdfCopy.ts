@@ -26,6 +26,11 @@ export interface PdfCopyPayload {
   errorCount: number
   /** そのエラーの名前（同じものはまとめる。点検表の「知らせ」のセルのメモに出す） */
   errors: string[]
+  /**
+   * 原稿の写し（drive/draftCopy.ts の JSON の文字。写真は大きさだけ）。先生が管理ページの点検表の「原稿」から見る（依頼者の選択 2026-12-08）。
+   * 作れなかった・大きすぎるときは付けない（PDF の控えは送る）
+   */
+  draft?: string
 }
 
 /**
@@ -65,8 +70,8 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(chunks.join(''))
 }
 
-/** 窓口に送る中身を作る（原稿の年度・コース・表紙の学籍番号と氏名、PDF、作ったときに残っていたエラー） */
-export async function pdfCopyPayload(token: string, report: Report, pdf: Blob, errors: PdfErrors = NO_PDF_ERRORS): Promise<PdfCopyPayload> {
+/** 窓口に送る中身を作る（原稿の年度・コース・表紙の学籍番号と氏名、PDF、作ったときに残っていたエラー、原稿の写し） */
+export async function pdfCopyPayload(token: string, report: Report, pdf: Blob, errors: PdfErrors = NO_PDF_ERRORS, draft: string | null = null): Promise<PdfCopyPayload> {
   const { courseId, studentId, name } = report.basicInfo
   return {
     action: 'pdfCopy',
@@ -78,6 +83,7 @@ export async function pdfCopyPayload(token: string, report: Report, pdf: Blob, e
     pdf: await blobToBase64(pdf),
     errorCount: errors.count,
     errors: errors.items,
+    ...(draft ? { draft } : {}),
   }
 }
 

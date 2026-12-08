@@ -46,6 +46,11 @@ export interface CheckStatus {
 export interface LastPdf {
   at: string
   errorsKnown: boolean
+  /**
+   * 名簿に原稿の写しがあるか（依頼者の選択 2026-12-08：先生が点検表の「原稿」から見る）。false なら、ツールが今の原稿の写しを1回送る（useCheckStatus）。
+   * 前の版の窓口は返さない（undefined のときは送らない）
+   */
+  draft?: boolean
 }
 
 /** 窓口の答えの、最後に送った PDF の控え（形の崩れた答えは null） */
@@ -53,7 +58,7 @@ export function readLastPdf(value: unknown): LastPdf | null {
   if (!value || typeof value !== 'object') return null
   const v = value as Record<string, unknown>
   if (typeof v.at !== 'string' || Number.isNaN(new Date(v.at).getTime())) return null
-  return { at: v.at, errorsKnown: v.errorsKnown === true }
+  return { at: v.at, errorsKnown: v.errorsKnown === true, ...(typeof v.draft === 'boolean' ? { draft: v.draft } : {}) }
 }
 
 /**

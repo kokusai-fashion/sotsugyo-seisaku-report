@@ -1116,7 +1116,7 @@ function sendFeedbackMail_(item, status, reply) {
 
 const SHEET_ROSTER = '学生の名簿'
 /** 学生の名簿の列（配信の窓口 gas/api-project/Code.js の ROSTER_HEADER と同じ）。年度と学籍番号で1行 */
-const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー']
+const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー', '原稿の写し']
 /** 名簿の列の番号（0 から） */
 /**
  * group：所属（制作グループなど。依頼者の選択 2026-11-09 mockups/v119）。groupAt：所属を決めた日時（ISO の文字。学生が選んだ・先生が直した。
@@ -1124,7 +1124,10 @@ const ROSTER_HEADER = ['年度', 'コース', '学籍番号', '姓', '名', 'セ
  * pdfErrors：最後に送った PDF を作ったときに残っていた「直すところ」のエラー（1行目が数、2行目から指摘の名前。なければ空。配信の窓口の pdfErrorsText_）。
  * 点検表の「知らせ」の「エラー 3件」と、そのセルのメモ（依頼者の選択 2026-12-07 案1）
  */
-const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13, pdfErrors: 14 }
+/**
+ * draftId：原稿の写し（JSON）のファイルの ID（配信の窓口の saveDraft_ が書く。点検表の画面の「原稿」から開く：依頼者の選択 2026-12-08 mockups/v137）
+ */
+const ROSTER = { year: 0, course: 1, id: 2, familyName: 3, givenName: 4, familyKana: 5, givenKana: 6, order: 7, pdfId: 8, pdfAt: 9, touchedAt: 10, updatedAt: 11, group: 12, groupAt: 13, pdfErrors: 14, draftId: 15 }
 /** コースごとの点検表の一覧（年度・コース・スプレッドシートの ID。配信の窓口が読む） */
 const SHEET_CHECK_SHEETS = '点検表'
 const CHECK_SHEETS_HEADER = ['年度', 'コース', 'スプレッドシートの ID']
@@ -1583,6 +1586,7 @@ function readRoster_(book) {
         touchedAt: r[ROSTER.touchedAt],
         group: s(r[ROSTER.group]),
         pdfErrors: s(r[ROSTER.pdfErrors]),
+        draftId: s(r[ROSTER.draftId]),
       }
     })
   return Object.keys(byKey).map((k) => byKey[k])
@@ -2788,6 +2792,8 @@ function getCheckView(year, courseId) {
         name: sheetName_(s),
         group: s.group || '',
         pdf: row ? row.pdf : s.pdfId && /^[\w-]+$/.test(s.pdfId) ? { url: 'https://drive.google.com/file/d/' + s.pdfId + '/view', label: pdfAt ? monthDay_(pdfAt) : 'PDF' } : null,
+        // 原稿の写しがある（「原稿」で開ける：getDraftCopy）
+        draft: !!s.draftId && /^[\w-]+$/.test(s.draftId),
         note: row ? row.note : PENDING_NOTE,
         // 「エラー 3件」のとき、ポインタを重ねると出る中身（点検表のセルのメモと同じ）
         noteDetail: row && row.note.indexOf(PDF_ERRORS_NOTE) === 0 ? pdfErrorsMemo_(s) : '',
@@ -2805,6 +2811,29 @@ function getCheckView(year, courseId) {
     students.sort((a, b) => a.no - b.no)
   }
   return Object.assign(base, { exists: true, url: checkSheetUrl_(cs.entry.id), rounds: labels, students: students })
+}
+
+/**
+ * 学生の原稿の写し（点検表の画面の「原稿」。先生は担当のコースだけ：PDF の控えと同じ。依頼者の選択 2026-12-08 mockups/v137）。
+ * 写しは、学生のツールが PDF を作るたび（と、写しのない学生がツールを開いたときに1回）送る（配信の窓口の saveDraft_。写真は大きさだけ）。
+ * 返すのは { text（写しの JSON の文字。形は学生のツールが開くときに確かめる）, name（点検表の氏名）, studentId }。まだ届いていなければ投げる
+ */
+function getDraftCopy(year, courseId, studentId) {
+  const user = requireTeacher_()
+  const course = requireCourse_(year, courseId)
+  requireCourseAccess_(user, course.id)
+  const id = String(studentId === undefined || studentId === null ? '' : studentId).trim()
+  const s = courseStudents_(readRoster_() || [], year, course.id).find((r) => r.id === id)
+  if (!s || !s.draftId || !/^[\w-]+$/.test(s.draftId)) throw new Error('この学生の原稿の写しは、まだ届いていません（学生が次に PDF を作るか、ツールを開くと届きます）')
+  let text = ''
+  try {
+    const file = DriveApp.getFileById(s.draftId)
+    if (!file.isTrashed()) text = file.getBlob().getDataAsString('UTF-8')
+  } catch (err) {
+    text = ''
+  }
+  if (!text) throw new Error('原稿の写しを読めませんでした（ファイルが消された・動かされたなど）')
+  return { text: text, name: sheetName_(s), studentId: s.id }
 }
 
 /**

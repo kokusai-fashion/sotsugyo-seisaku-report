@@ -70,6 +70,9 @@ describe('先生の許可の仕組み（点検表）', () => {
     expect(readLastPdf({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })).toEqual({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })
     expect(readLastPdf({ at: '2026-12-01T10:00:00.000Z' })).toEqual({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })
     for (const broken of [null, 'x', {}, { at: 3 }, { at: 'あした' }]) expect(readLastPdf(broken)).toBeNull()
+    // 原稿の写しがあるか（mockups/v137。前の窓口は返さない）
+    expect(readLastPdf({ at: '2026-12-01T10:00:00.000Z', errorsKnown: true, draft: false })).toEqual({ at: '2026-12-01T10:00:00.000Z', errorsKnown: true, draft: false })
+    expect(readLastPdf({ at: '2026-12-01T10:00:00.000Z', draft: 'x' })).toEqual({ at: '2026-12-01T10:00:00.000Z', errorsKnown: false })
     const pdf = { at: '2026-12-01T10:00:00.000Z', errorsKnown: false }
     expect(shouldBackfillPdfErrors(pdf, '2026-12-01T09:59:59.000Z')).toBe(true)
     expect(shouldBackfillPdfErrors(pdf, '2026-12-01T10:00:00.000Z')).toBe(true)

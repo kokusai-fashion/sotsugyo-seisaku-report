@@ -2274,6 +2274,14 @@ p.busy-line { display: flex; }
 .trial-band .trial-reset:hover:not(:disabled) { background: #fffaf0; }
 /* 狭い画面では、説明の文を省く（お試し中であることと、ボタンだけ） */
 @media (max-width: 760px) { .trial-band .trial-note { display: none; } }
+/* 原稿の写し（?copy=1。先生が管理ページの点検表の「原稿」から、見るだけで開く：mockups/v137）：帯は管理ページの色（納戸色）、PDF のボタンの代わりのひとこと */
+.trial-band.copy-band { gap: 12px; padding-left: 12px; background: #e4eef2; border-bottom-color: #b9cfd8; color: #1f4f63; }
+.copy-band .copy-tag { flex: none; padding: 1px 9px; border-radius: 5px; background: #2f5d73; color: #fff; font-size: 12px; font-weight: 700; }
+.copy-band b { overflow: hidden; text-overflow: ellipsis; }
+.copy-band .copy-sub { color: #4b6b78; }
+.copy-band .trial-reset { border-color: #9fbccb; color: #1f4f63; }
+.copy-band .trial-reset:hover:not(:disabled) { background: #f4f8fa; }
+.copy-note, .side .side-foot p.copy-note { margin: 0; padding: 12px 14px; text-align: left; border-radius: 10px; background: #e4eef2; color: #1f4f63; font-size: 13px; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
 /* 管理ページから開いていない（見本の原稿を受け取れなかった） */
 .loading.trial-missing { padding: 24px; text-align: center; color: var(--ink); word-break: auto-phrase; }
 

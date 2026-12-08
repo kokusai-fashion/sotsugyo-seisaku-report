@@ -1180,7 +1180,7 @@ export function AdminApp() {
         checkSheets={checkSheetUrls(state, row.year)}
       />
     )
-  else if (section === 'check') content = <CheckSection key={row.year} year={row.year} courses={row.config.courses.filter((c) => !c.hidden)} me={state.me ?? null} adminUrl={state.adminUrl} admin phone={phone} notices={message && <MessageBox message={message} />} />
+  else if (section === 'check') content = <CheckSection key={row.year} year={row.year} config={row.config} courses={row.config.courses.filter((c) => !c.hidden)} me={state.me ?? null} adminUrl={state.adminUrl} admin phone={phone} notices={message && <MessageBox message={message} />} />
   else if (section === 'words') content = <WordsSection key={row.year} words={draft.wordChecks ?? DEFAULT_WORD_CHECKS} onChange={(wordChecks) => set({ wordChecks })} onPending={setPending} notices={notices} />
   else if (section === 'trial') content = <TrialSection config={publishedConfig(state, row)} />
   else if (section === 'feedback') content = <FeedbackSection />
@@ -1515,7 +1515,7 @@ function TeacherView({
           previewLabel="見本を見る（ひな形）"
           content={
             section === 'check' ? (
-              <CheckSection key={row.year} year={row.year} courses={row.config.courses.filter((c) => !c.hidden && (!mine || c.id === mine))} me={state.me ?? null} adminUrl={state.adminUrl} admin={false} phone={phone} notices={message && <MessageBox message={message} />} />
+              <CheckSection key={row.year} year={row.year} config={row.config} courses={row.config.courses.filter((c) => !c.hidden && (!mine || c.id === mine))} me={state.me ?? null} adminUrl={state.adminUrl} admin={false} phone={phone} notices={message && <MessageBox message={message} />} />
             ) : section === 'course' ? (
                 <CourseSection
                   draft={draft}

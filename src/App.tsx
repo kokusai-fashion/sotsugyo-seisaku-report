@@ -7,7 +7,7 @@ import { DriveSync, hasContent, type DriveState, type RemoteCopy, type Resolutio
 import { studentIdFromEmail } from './model/account'
 import { backupFileName, createBackup, readBackup } from './model/backup'
 import { createReport } from './model/newReport'
-import { scoped, trialMode } from './model/scope'
+import { apartMode, copyMode, scoped, trialMode } from './model/scope'
 import { allImages, clearAll, listSnapshots, loadReport, keepSnapshot, putImage, saveSnapshot, usedImageIds, type Snapshot } from './model/storage'
 import type { Report } from './model/types'
 import type { WordImportResult } from './import/types'
@@ -56,6 +56,8 @@ import { STUDENT_TOPICS } from './help/helpTopics'
 import { STUDENT_GUIDE_PATH, STUDENT_HELP_IMAGES } from './help/links'
 import { freshSample, openTrial, TrialMissingError } from './trial/openTrial'
 import { TrialBanner } from './trial/TrialBanner'
+import { CopyBanner } from './copy/CopyBanner'
+import { openCopy } from './copy/openCopy'
 import { FeedbackDialog, FeedbackDone } from './app/FeedbackDialog'
 import { checkFeedback, deviceText, dismissFeedback, FEEDBACK_API_URL, rememberNotice, reportProblem, watchErrors, type FeedbackReceipt } from './feedback/feedback'
 import { noticeText } from './editor/undoNotice'
@@ -120,7 +122,7 @@ const subtitleFilled = (report: Report, config: YearConfig) => !!report.basicInf
  * お試し（?trial=1：先生が見本の原稿で試す。src/trial/）は、ドライブにつながない（ログインもしない）
  */
 const DRIVE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
-const DRIVE_ENABLED = !!DRIVE_CLIENT_ID && !trialMode && !((import.meta.env.DEV || import.meta.env.MODE === 'e2e') && new URLSearchParams(location.search).has('nodrive'))
+const DRIVE_ENABLED = !!DRIVE_CLIENT_ID && !apartMode && !((import.meta.env.DEV || import.meta.env.MODE === 'e2e') && new URLSearchParams(location.search).has('nodrive'))
 
 type DriveDialog =
   | { kind: 'conflict'; remote: RemoteCopy; atLogin: boolean }
@@ -256,7 +258,8 @@ export default function App() {
   const closeTocNotice = useCallback(() => setTocPoint(null), [])
   const [loadError, setLoadError] = useState<string | null>(null)
   // お試し：管理ページから開いていない（見本の原稿を受け取れなかった）
-  const [trialMissing, setTrialMissing] = useState(false)
+  // お試し・原稿の写しが開けない（管理ページから開いていない・受け取れなかった）ときの知らせ
+  const [trialMissing, setTrialMissing] = useState('')
   // はじめて使う学生への案内（コース →（今年度だけ）Word で書き始めているか → 学籍番号 → 氏名 → サブタイトル）
   const [guide, setGuide] = useState<GuideStep | null>(null)
   /** 案内で、氏名のふりがなだけを頼んでいる（前から書いている原稿を開いた。「氏名」の段を済ませたら閉じる） */
@@ -409,8 +412,9 @@ export default function App() {
   /** このタブで、バックアップファイルから戻した（startGuide） */
   const restoredRef = useRef(false)
   const startGuide = useCallback((cfg: YearConfig, report: Report, isNew: boolean) => {
-    // 開いて準備している間に、バックアップファイルから戻した：戻した原稿の上に案内を出さない（restoreFile）
-    if (restoredRef.current) return
+    // 開いて準備している間に、バックアップファイルから戻した：戻した原稿の上に案内を出さない（restoreFile）。
+    // 原稿の写し（先生が見るだけで開いた学生の原稿）にも、案内・指差し確認を出さない
+    if (restoredRef.current || copyMode) return
     setNameOnly(false)
     setWordAgain(false)
     if (!findCourse(cfg, report.basicInfo.courseId)) setGuide('course')
@@ -426,19 +430,19 @@ export default function App() {
       }
       // ふりがなをまだ入れていない（氏名の欄が1つだったころから書いている）：開いたときに、氏名の4つの欄を入れてもらう（入れるまで閉じられない。
       // 依頼者の選択 2026-11-04。先生の点検表を、ふりがなの順に並べるため）。先生のお試し（見本の原稿）では聞かない
-      else if (!trialMode && !namePartsDone(nameParts(report.basicInfo))) {
+      else if (!apartMode && !namePartsDone(nameParts(report.basicInfo))) {
         setNameOnly(true)
         setGuide('name')
       }
       // 所属をまだ選んでいない（先生があとから所属を登録した・名前を変えた）：開いたときに、所属を選んでもらう（選ぶまで閉じられない。
       // 依頼者の選択 2026-11-09 mockups/v119。先生の点検表を所属ごとに並べるため）。先生のお試しでは聞かない
-      else if (!trialMode && needsGroup(cfg, report.basicInfo.courseId, report.basicInfo.group)) {
+      else if (!apartMode && needsGroup(cfg, report.basicInfo.courseId, report.basicInfo.group)) {
         setNameOnly(true)
         setGuide('group')
       }
       // 前に「あとで読み込む」を押した（教室のスマホで登録だけを済ませた）：パソコンで開いたら、「Word で書き始めていますか？」をもう一度聞く
       // （依頼者の選択 2026-11-10 mockups/v135 案A。配った「Word で書き始めた人へ」の 3 と同じ画面。スマホでは聞かない）
-      else if (!trialMode && report.wordLater && wordImportOffered(cfg) && !narrowRef.current) {
+      else if (!apartMode && report.wordLater && wordImportOffered(cfg) && !narrowRef.current) {
         setWordAgain(true)
         setGuide('word')
       } else {
@@ -635,8 +639,8 @@ export default function App() {
     void (async () => {
       try {
         // 設定は窓口から読み始め（返事には1〜数秒かかる）、待つ間に、この端末の原稿を読む。
-        // お試しは、管理ページから受け取った設定と見本の原稿（このブラウザのお試しの入れ物に置いたもの）で開く
-        const configLoad = trialMode ? await openTrial() : startConfigLoad()
+        // お試しは、管理ページから受け取った設定と見本の原稿（このブラウザのお試しの入れ物に置いたもの）で開く。原稿の写しも同じ（写しの入れ物）
+        const configLoad = trialMode ? await openTrial() : copyMode ? await openCopy() : startConfigLoad()
         const saved = await loadReport()
         markOpen('report')
         localAtStart.current = saved
@@ -716,7 +720,7 @@ export default function App() {
         // 紙面の準備より先にログインが済んでいたら、ここで始める（上で始めていれば、何もしない）
         else if (drive.tokenValid) void enter(ed)
       } catch (e) {
-        if (e instanceof TrialMissingError) setTrialMissing(true)
+        if (e instanceof TrialMissingError) setTrialMissing(e.message)
         else setLoadError(String(e))
       }
     })()
@@ -737,7 +741,8 @@ export default function App() {
   // スマホ：下のタブの「PDF」は小さいので、確かめるのが2秒を過ぎたら、紙面の上にも「数秒かかることがあります」を出す（PC は右の欄のボタンの下）
   const exportSlowPhone = useSlow(exporting && narrow)
   const startExport = async () => {
-    if (!editor || exporting) return
+    // 原稿の写し（先生が見るだけで開いた）からは、PDF を作らない（写真が灰色の枠で、学生の PDF と取り違えないように）
+    if (!editor || exporting || copyMode) return
     setExporting(true)
     try {
       // ボタンの「確かめています…」を先に見せてから、紙面を組み直す（遅いスマホでは、組み直しの始めの重い処理の間、ボタンが変わらなかった）
@@ -1184,7 +1189,7 @@ export default function App() {
   const tourBlocked = !snap?.layout || !!loadError || !!guide || !!gate || !!dialog || !!driveDialog || tabLock.locked || help || reloginShown
   // 書いている途中に所属を選ぶ必要ができた（表紙のコース欄からコースを変えた。所属はコースごと）：ほかの窓や案内が出ていないときに、
   // 所属だけを聞く（選ぶまで閉じられない。依頼者の選択 2026-11-09 mockups/v119）。先生のお試しでは聞かない
-  const groupWanted = !trialMode && !!snap && !tourBlocked && !tourOn && needsGroup(config, snap.report.basicInfo.courseId, snap.report.basicInfo.group)
+  const groupWanted = !apartMode && !!snap && !tourBlocked && !tourOn && needsGroup(config, snap.report.basicInfo.courseId, snap.report.basicInfo.group)
   useEffect(() => {
     if (!groupWanted) return
     setNameOnly(true)
@@ -1232,7 +1237,8 @@ export default function App() {
   )
 
   // ---- 困ったこと・おかしいことを知らせる（mockups/v85）。窓口がないとき（開発中など）は入口を出さない ----
-  const openFeedback = FEEDBACK_API_URL ? () => setDialog({ kind: 'feedback' }) : undefined
+  // 原稿の写し（先生が見るだけで開いた）からは送らない
+  const openFeedback = FEEDBACK_API_URL && !copyMode ? () => setDialog({ kind: 'feedback' }) : undefined
   // 送った声の「直しました」の知らせ（開いたときに1回問い合わせる）
   const [feedbackDone, setFeedbackDone] = useState<FeedbackReceipt[]>([])
   const feedbackChecked = useRef(false)
@@ -1273,9 +1279,10 @@ export default function App() {
     ) : null
 
   return (
-    <div className={`app${narrow ? ' phone' : ''}${phoneDirect ? ' phone-direct' : ''}${writingLand ? ' writing-land' : ''}${trialMode ? ' trial' : ''}`} style={narrow ? undefined : panels.style}>
+    <div className={`app${narrow ? ' phone' : ''}${phoneDirect ? ' phone-direct' : ''}${writingLand ? ' writing-land' : ''}${apartMode ? ' trial' : ''}`} style={narrow ? undefined : panels.style}>
       {/* お試し：画面の上の帯（お試し中であることと「見本に戻す」。依頼者の選択 2026-10-22 案1）。画面はその下に置く（index.css の .app.trial） */}
       {trialMode && <TrialBanner onReset={ready ? () => void resetTrial() : undefined} />}
+      {copyMode && <CopyBanner />}
       {/* 新しい版が公開されたら、画面の上に知らせる（依頼者の選択 2026-10-23。app/newVersion.tsx） */}
       {showNewVersion && <NewVersionBanner onReload={() => void reloadTool()} onClose={() => setNewVersionClosed(true)} />}
       {!narrow && (ready ? <PageColumn editor={editor} snap={snap} config={config} /> : <aside className="thumbs-col" />)}
@@ -1332,7 +1339,7 @@ export default function App() {
         {ready && snap.layout && <ImageWorkToast work={imageWork} editor={editor} />}
         {exportSlowPhone && <WaitToast className="on-stage" text="PDF の前に、紙面を確かめています…" slowMs={0} />}
         {loadError && <div className="loading ng">読み込みに失敗しました：{loadError}</div>}
-        {trialMissing && <div className="loading trial-missing">{new TrialMissingError().message}</div>}
+        {trialMissing && <div className="loading trial-missing">{trialMissing}</div>}
       </main>
 
       {ready && narrow ? (
@@ -1357,6 +1364,7 @@ export default function App() {
           onFeedback={openFeedback}
           feedbackDone={doneNotice}
           checkCard={checkCard}
+          copy={copyMode}
         />
       ) : ready && help ? (
         // PC の使い方：右の欄がまるごと使い方に替わる（紙面と道具は、そのまま使える）
@@ -1379,6 +1387,7 @@ export default function App() {
           onFeedback={openFeedback}
           feedbackDone={doneNotice}
           checkCard={checkCardPc}
+          copy={copyMode}
         />
       ) : (
         <aside className="side" />

@@ -288,7 +288,8 @@ class FakeDrive {
       (!app || item.appProperties?.[app[1]] === unquote(app[2]))
     )
   }
-  private text = (blob: { bytes: number[] } | null) => (blob ? Buffer.from(blob.bytes).toString('latin1') : undefined)
+  /** 中身を文字に（PDF はバイトの並び、原稿の写しは文字のまま：Utilities.newBlob(文字, …)） */
+  private text = (blob: { bytes: number[] | string } | null) => (blob ? (typeof blob.bytes === 'string' ? blob.bytes : Buffer.from(blob.bytes).toString('latin1')) : undefined)
   api = {
     Files: {
       get: (id: string) => {
@@ -297,12 +298,12 @@ class FakeDrive {
         return { id: f.id, name: f.name, mimeType: f.mimeType, trashed: f.trashed }
       },
       list: (o: { q: string }) => ({ files: [...this.items.values()].filter((f) => this.match(f, o.q)).map((f) => ({ id: f.id, name: f.name, parents: [...f.parents] })) }),
-      create: (r: Partial<DriveItem>, blob: { bytes: number[] } | null) => {
+      create: (r: Partial<DriveItem>, blob: { bytes: number[] | string } | null) => {
         const item: DriveItem = { id: `d${++this.seq}`, name: r.name!, mimeType: r.mimeType!, parents: r.parents ?? [], trashed: false, appProperties: r.appProperties, description: r.description, content: this.text(blob), versions: blob ? 1 : 0 }
         this.items.set(item.id, item)
         return { id: item.id }
       },
-      update: (r: Partial<DriveItem>, id: string, blob: { bytes: number[] } | null, o: { addParents?: string; removeParents?: string } = {}) => {
+      update: (r: Partial<DriveItem>, id: string, blob: { bytes: number[] | string } | null, o: { addParents?: string; removeParents?: string } = {}) => {
         const f = this.items.get(id)
         if (!f) throw new Error(`File not found: ${id}`)
         Object.assign(f, { name: r.name ?? f.name, description: r.description ?? f.description, appProperties: { ...f.appProperties, ...r.appProperties } })
@@ -409,7 +410,12 @@ function load(project: 'admin-project' | 'api-project', { values = {}, props = {
       getFileById: (id: string) => {
         const item = drive.items.get(id)
         if (!item) throw new Error(`File not found: ${id}`)
-        return { getId: () => id, isTrashed: () => item.trashed, moveTo: (folder: { getId: () => string }) => void (item.parents = [folder.getId()]) }
+        return {
+          getId: () => id,
+          isTrashed: () => item.trashed,
+          moveTo: (folder: { getId: () => string }) => void (item.parents = [folder.getId()]),
+          getBlob: () => ({ getDataAsString: () => item.content ?? '' }),
+        }
       },
     },
     Session: { getActiveUser: () => ({ getEmail: () => user }), getEffectiveUser: () => ({ getEmail: () => owner }) },
@@ -471,7 +477,7 @@ function load(project: 'admin-project' | 'api-project', { values = {}, props = {
     MailApp: { sendEmail: (m: { to: string; subject: string; body: string }) => void mails.push(m), getRemainingDailyQuota: () => 100 },
     Utilities: {
       base64Decode: (s: string) => [...Buffer.from(s, 'base64')],
-      newBlob: (bytes: number[], type: string, name: string) => ({ bytes, type, name }),
+      newBlob: (bytes: number[] | string, type: string, name: string) => ({ bytes, type, name }),
       // 日時は、いつも 2026-10-19 12:00（形に合わせて）
       formatDate: (_d: Date, _tz: string, pattern = 'yyyy-MM-dd HH:mm') => pattern.replace('yyyy', '2026').replace('MM', '10').replace('dd', '19').replace('HH', '12').replace('mm', '00'),
       sleep: () => {},
@@ -1357,7 +1363,8 @@ describe('PDF の控え（api-project の doPost）', () => {
     // 40MB を超える PDF（base64 の文字数で、読む前に断る）
     const limit = Math.ceil((40 * 1024 * 1024) / 3) * 4
     expect(post(api, request(token, { pdf: 'A'.repeat(limit + 4) }))).toEqual({ ok: false, error: 'PDF が大きすぎます（40MB まで）' })
-    expect(post(api, 'A'.repeat(limit + 200_000))).toEqual({ ok: false, error: 'PDF が大きすぎます（40MB まで）' })
+    // 全体（PDF と原稿の写し 300万字の分）を超えるものは、読まずに断る
+    expect(post(api, 'A'.repeat(limit + 3_000_000 + 200_000))).toEqual({ ok: false, error: 'PDF が大きすぎます（40MB まで）' })
     expect(fetched.length).toBe(before)
     expect(drive.pdfs()).toEqual([])
   })
@@ -1726,7 +1733,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
   it('register：学生の名簿に入れる・直す（年度と学籍番号で1行）。形の正しくないもの・ほかの学生の学籍番号は断る。教職員の試しは別の行', () => {
     const a = setup()
     expect(register(a, 0)).toEqual({ ok: true })
-    expect(roster()[0]).toEqual(['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー'])
+    expect(roster()[0]).toEqual(['年度', 'コース', '学籍番号', '姓', '名', 'セイ', 'メイ', '並び', 'PDF の ID', 'PDF の日時', '書き換え日時', '更新日時', '所属', '所属の日時', 'PDF のエラー', '原稿の写し'])
     expect(rosterOf(0).slice(0, 8)).toEqual([2026, FILM.id, '00ZZ0100', '青木', '美咲', 'アオキ', 'ミサキ', ''])
     expect(rosterOf(0)[11]).toBeInstanceOf(Date)
     // 直す：同じ行（「wu」＋学籍番号のアドレスも同じ学生）
@@ -2351,7 +2358,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     // 前の版のツールで作った PDF（数がない）：分からない
     sendPdf(0)
     const last = status(a, 0).pdf
-    expect(last).toEqual({ at: (rosterOf(0)[9] as Date).toISOString(), errorsKnown: false })
+    expect(last).toEqual({ at: (rosterOf(0)[9] as Date).toISOString(), errorsKnown: false, draft: false })
     // 別の PDF の日時・形の正しくない中身は書かない
     expect(backfill(0, '2026-01-01T00:00:00.000Z')).toEqual({ ok: true, saved: false })
     expect(backfill(0, last.at, { errorCount: 'x' }).ok).toBe(false)
@@ -2360,7 +2367,7 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     // その PDF の日時なら書く → 点検表に「エラー 2件」とメモ
     expect(backfill(0, last.at)).toEqual({ ok: true, saved: true })
     expect(rosterOf(0)[14]).toBe('2\n本文：「製作」ではなく「制作」で統一する\n表紙：サブタイトルが入っていない')
-    expect(status(a, 0).pdf).toEqual({ at: last.at, errorsKnown: true })
+    expect(status(a, 0).pdf).toEqual({ at: last.at, errorsKnown: true, draft: false })
     admin().ensureCheckSheet(2026, FILM.id)
     const s = sheetStudents()[idOf(0)]
     expect(s.cells.知らせ).toBe('エラー 2件')
@@ -2374,6 +2381,82 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     expect(rosterOf(1)[14]).toBe('0')
     // 教職員の試し：書かない
     expect(post(a, { action: 'pdfErrors', token: tokenOf('sensei@example.ac.jp'), year: 2026, studentId: '', pdfAt: last.at, errorCount: 1, errors: ['本文：x'] })).toEqual({ ok: true, saved: false })
+  })
+
+  it('原稿の写し（依頼者の選択 2026-12-08 mockups/v137）：PDF と一緒に届いた写しを年度のフォルダの「原稿の写し（ツール用）」に置き、名簿に ID。写しのない学生は開いたときに1回（draftCopy）。管理ページは登録した先生と管理者にだけ渡す', () => {
+    const a = setup()
+    for (const i of [0, 1, 2]) register(a, i)
+    const pdf = Buffer.from('%PDF-1.4\n1\n%%EOF').toString('base64')
+    const draftOf = (title: string) => JSON.stringify({ v: 1, kind: 'pdf', at: '2026-12-08T05:05:00.000Z', report: { body: [{ id: 'c1', title, blocks: [] }] }, images: [{ id: 'g1', w: 1200, h: 900 }] })
+    const sendPdf = (i: number, patch: Record<string, unknown> = {}) => post(a, { action: 'pdfCopy', token: tokenOf(mailOf(i)), year: 2026, courseId: FILM.id, studentId: idOf(i), name: nameOf(i), pdf, errorCount: 0, errors: [], ...patch })
+    const sendDraft = (i: number, draft: unknown, patch: Record<string, unknown> = {}) => post(a, { action: 'draftCopy', token: tokenOf(mailOf(i)), year: 2026, studentId: idOf(i), draft, ...patch })
+    const drafts = () => [...drive.items.values()].filter((f) => f.mimeType === 'application/json')
+    const titleIn = (id: string) => JSON.parse(drive.items.get(id)!.content!).report.body[0].title
+    // PDF と一緒に届いた写し
+    expect(sendPdf(0, { draft: draftOf('企画・立案') })).toEqual({ ok: true })
+    expect(drafts()).toHaveLength(1)
+    const first = drafts()[0]
+    const folder = drive.items.get(first.parents[0])!
+    expect(folder.name).toBe('原稿の写し（ツール用）')
+    expect(drive.nameOf(folder.parents[0])).toBe('2026年度')
+    expect(first.name).toMatch(/^00ZZ0100_.+\.json$/)
+    expect(first.description).toContain('PDF を作ったとき')
+    expect(titleIn(first.id)).toBe('企画・立案')
+    expect(roster()[0][15]).toBe('原稿の写し')
+    expect(rosterOf(0)[15]).toBe(first.id)
+    expect(status(a, 0).pdf.draft).toBe(true)
+    // 次の PDF：同じファイルの新しい版
+    expect(sendPdf(0, { draft: draftOf('制作') })).toEqual({ ok: true })
+    expect(drafts()).toHaveLength(1)
+    expect(drafts()[0].versions).toBe(2)
+    expect(titleIn(first.id)).toBe('制作')
+    // 形の正しくない写しは置かない（PDF の控えは置く）
+    expect(sendPdf(1, { draft: '{"v":2}' })).toEqual({ ok: true })
+    expect(drafts()).toHaveLength(1)
+    expect(rosterOf(1)[8]).not.toBe('')
+    expect(rosterOf(1)[15]).toBe('')
+    expect(status(a, 1).pdf.draft).toBe(false)
+    // 写しのない学生（前に PDF を作った）：開いたときに1回だけ置く
+    expect(sendDraft(1, draftOf('あとから'))).toEqual({ ok: true, saved: true })
+    expect(drafts()).toHaveLength(2)
+    const later = drafts()[1]
+    expect(rosterOf(1)[15]).toBe(later.id)
+    expect(later.description).toContain('ツールを開いたとき')
+    expect(sendDraft(1, draftOf('もう一度'))).toEqual({ ok: true, saved: false })
+    expect(titleIn(later.id)).toBe('あとから')
+    // PDF を作ったときの写しは、開いたときの写しと同じファイルに入る
+    expect(sendPdf(1, { draft: draftOf('PDF のとき') })).toEqual({ ok: true })
+    expect(drafts()).toHaveLength(2)
+    expect(titleIn(later.id)).toBe('PDF のとき')
+    // 置かない：もう写しがある・PDF がまだない・教職員の試し
+    expect(sendDraft(0, draftOf('x'))).toEqual({ ok: true, saved: false })
+    expect(sendDraft(2, draftOf('x'))).toEqual({ ok: true, saved: false })
+    expect(post(a, { action: 'draftCopy', token: tokenOf('sensei@example.ac.jp'), year: 2026, studentId: '', draft: draftOf('x') })).toEqual({ ok: true, saved: false })
+    // 断る：形が正しくない・ほかの学生の学籍番号
+    expect(sendDraft(2, 'JSON ではない').ok).toBe(false)
+    expect(sendDraft(2, 5).ok).toBe(false)
+    expect(sendDraft(2, draftOf('x'), { studentId: idOf(1) }).ok).toBe(false)
+    expect(drafts()).toHaveLength(2)
+
+    // 管理ページ：点検表の画面の「原稿」と、写しの中身（登録した先生と管理者だけ）
+    admin().ensureCheckSheet(2026, FILM.id)
+    const flags = Object.fromEntries(admin().getCheckView(2026, FILM.id).students.map((x: { key: string; draft: boolean }) => [x.key, x.draft]))
+    expect(flags).toEqual({ [idOf(0)]: true, [idOf(1)]: true, [idOf(2)]: false })
+    const copy = admin().getDraftCopy(2026, FILM.id, idOf(0))
+    expect(copy).toMatchObject({ name: nameOf(0), studentId: idOf(0) })
+    expect(JSON.parse(copy.text).report.body[0].title).toBe('制作')
+    expect(() => admin().getDraftCopy(2026, FILM.id, idOf(2))).toThrow('まだ届いていません')
+    expect(() => admin().getDraftCopy(2026, FILM.id, 'no-such')).toThrow('まだ届いていません')
+    expect(() => admin().getDraftCopy(2026, 'no-such', idOf(0))).toThrow()
+    // 消されたファイル
+    drive.items.get(later.id)!.trashed = true
+    expect(() => admin().getDraftCopy(2026, FILM.id, idOf(1))).toThrow('読めませんでした')
+    // 登録した先生は見られる。登録していない人は見られない
+    user = 'sensei@example.ac.jp'
+    expect(admin().getDraftCopy(2026, FILM.id, idOf(0)).studentId).toBe(idOf(0))
+    user = 'nobody@example.ac.jp'
+    expect(() => admin().getDraftCopy(2026, FILM.id, idOf(0))).toThrow()
+    user = owner
   })
 
   it('先生の許可は、先生も保存できる（変更履歴に残す）。両方切ると項目ごと消す。形が正しくなければ保存しない。管理者は年度の設定ごと', () => {

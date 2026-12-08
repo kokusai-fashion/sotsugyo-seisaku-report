@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { postStudentApi, readCheckRow, readLastPdf, registerKey, registerPayload, shouldBackfillPdfErrors, type CheckStatus } from '../drive/checkStatus'
+import { draftCopyOf, draftCopyText } from '../drive/draftCopy'
 import type { PdfErrors } from '../drive/pdfCopy'
 import type { DriveSync } from '../drive/driveSync'
 import { scoped } from '../model/scope'
+import { allImages } from '../model/storage'
 import type { Report } from '../model/types'
 
 /** 送り先：年度の設定・PDF の控えと同じ、学科の Apps Script の窓口 */
@@ -44,6 +46,8 @@ function readCache(report: Report): CheckStatus | null {
  *   依頼者の選択 2026-11-09：学生が間違えて選んだときに、先生も直せる）
  * - 名簿の最後の PDF に、残っていたエラーが書いていない（2026-12-07 より前のツールで作った）とき、その PDF のあと原稿を変えていなければ、
  *   今のエラー（errorsNow。紙面が組み上がるまで待つ）を送る。先生の点検表に「エラー 3件」が出る（依頼者の選択 2026-12-07）。学生の画面には何も出さない
+ * - PDF を作ったことがあるのに、名簿に原稿の写しがない（2026-12-08 より前のツールで作った）とき、今の原稿の写しを1回送る
+ *   （紙面が組み上がるまで待つ。写真がそろってから。先生が点検表の「原稿」から見る：依頼者の選択 2026-12-08）。学生の画面には何も出さない
  * 答えはこの端末に覚えておく（つながらないときは前の答え）
  */
 export function useCheckStatus(
@@ -65,6 +69,8 @@ export function useCheckStatus(
   })
   /** 前の PDF のエラーを送りかけた PDF（受け取った日時。開いている間に1回だけ） */
   const backfilled = useRef(new Set<string>())
+  /** 原稿の写しを送りかけた学生（年度・学籍番号・コース。開いている間に1回だけ） */
+  const draftSent = useRef(new Set<string>())
   /** 名簿へ送っている途中・書き換えの知らせを送っている途中（重ねて送らない） */
   const registering = useRef(false)
   const touching = useRef(false)
@@ -116,6 +122,28 @@ export function useCheckStatus(
             setStatus((s) => (s?.pdf?.at === last.at ? { ...s, pdf: { ...s.pdf, errorsKnown: true } } : s))
           } catch (e) {
             console.warn('前の PDF のエラーを送れませんでした：', e instanceof Error ? e.message : e)
+          }
+        })()
+      }
+      // 名簿に原稿の写しがない（PDF はある）：紙面が組み上がってから、今の原稿の写しを送る（開いている間に1回）
+      if (last && last.draft === false && !draftSent.current.has(asked)) {
+        draftSent.current.add(asked)
+        void (async () => {
+          let ready = false
+          for (let i = 0; i < ERRORS_TRIES && !ready; i++) {
+            ready = !!errorsNowRef.current?.()
+            if (!ready) await new Promise((done) => setTimeout(done, ERRORS_WAIT_MS))
+          }
+          const now = reportRef.current
+          if (!ready || !now || whoOf(now) !== asked) return
+          try {
+            const draft = draftCopyText(draftCopyOf(now, await allImages(), 'open'))
+            const again = draft ? await drive.copyToken() : null
+            if (!draft || !again) return
+            await postStudentApi(API_URL, { action: 'draftCopy', token: again.accessToken, year: now.fiscalYear, studentId: now.basicInfo.studentId.trim(), draft })
+            setStatus((s) => (s?.pdf ? { ...s, pdf: { ...s.pdf, draft: true } } : s))
+          } catch (e) {
+            console.warn('原稿の写しを送れませんでした：', e instanceof Error ? e.message : e)
           }
         })()
       }

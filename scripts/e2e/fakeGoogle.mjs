@@ -12,7 +12,7 @@ export function fakeDrive(email = '00zz901@bunka-wu.ac.jp') {
   // apiPosts：PDF の控えのほかの窓口（学生の名簿 register・点検表の行 checkStatus・touchAfterFinal）。checkRow：checkStatus に返す自分の行（null はまだ載っていない）
   // gisFail：Google のログインの部品（gsi/client）を、はじめのこの回数だけ読み込めなかったことにする。gisDelay：部品を返すのを、わざと遅らせる（ミリ秒）。
   // gisLoads：部品を読み込もうとした回数（loginLog1207.mjs）
-  // lastPdf：checkStatus に返す、名簿の最後の PDF（{ at, errorsKnown }。null は PDF なし。前の PDF のエラーをあとから送る：drive.mjs）
+  // lastPdf：checkStatus に返す、名簿の最後の PDF（{ at, errorsKnown, draft }。null は PDF なし。前の PDF のエラー・原稿の写しをあとから送る：drive.mjs）
   const drive = { files, email, failNext: null, logins: 0, pdfCopies: [], apiPosts: [], checkRow: null, lastPdf: null, uploadDelay: 0, delay: 0, gisFail: 0, gisDelay: 0, gisLoads: 0 }
   // 1回ごとに1秒進めるが、本当の時刻より遅れない（遅れると、開き直したときの「保存 10:39」が前に出ていた時刻より古く見えた：学生の試し 8回目）
   const now = () => new Date((clock = Math.max(Date.now(), clock + 1000))).toISOString()
@@ -134,7 +134,7 @@ export async function routeGoogle(page, drive, config) {
         }
         // 先生の許可の仕組み（点検表）の窓口：中身を残し、checkStatus には drive.checkRow を返す（docs/設計_許可の仕組み.md）
         // エラーの記録（errorLog。ログインできなかったときなど：loginLog1207）も、ここに残す
-        if (data && ['register', 'checkStatus', 'touchAfterFinal', 'errorLog', 'pdfErrors'].includes(data.action)) {
+        if (data && ['register', 'checkStatus', 'touchAfterFinal', 'errorLog', 'pdfErrors', 'draftCopy'].includes(data.action)) {
           drive.apiPosts.push(data)
           const body = data.action === 'checkStatus' ? { ok: true, row: drive.checkRow, pdf: drive.lastPdf } : { ok: true }
           return request.respond({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) })

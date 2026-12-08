@@ -5,11 +5,12 @@ import '@fontsource/biz-udpgothic/700.css'
 import './index.css'
 import App from './App.tsx'
 import { AskProvider } from './app/ask'
-import { trialMode } from './model/scope'
+import { copyMode, trialMode } from './model/scope'
 import { startBridge } from './template/bridge'
 import { TEMPLATE_PARAM } from './template/protocol'
 import { TemplateApp } from './template/TemplateApp'
 import { startTrialBridge } from './trial/openTrial'
+import { startCopyBridge } from './copy/openCopy'
 import { startPhraseWrap } from './app/phraseWrap'
 
 // ?template=1：管理ページの上に重ねて開く、ひな形を作る画面（mockups/v44 案A）。学生の原稿・ドライブ・この端末の保存には触れない。
@@ -19,6 +20,8 @@ const templateMode = new URLSearchParams(location.search).has(TEMPLATE_PARAM)
 if (templateMode) startBridge(import.meta.env.DEV || import.meta.env.MODE === 'e2e')
 // ?trial=1：先生が見本の原稿で試す、お試しの画面（学生の画面と同じ。保存の名前を変えて、ドライブにはつながない：src/trial/）
 else if (trialMode) startTrialBridge(import.meta.env.DEV || import.meta.env.MODE === 'e2e')
+// ?copy=1：先生が管理ページの点検表の「原稿」から開く、学生の原稿の写し（見るだけ。保存の名前を変えて、ドライブにはつながない：src/copy/）
+else if (copyMode) startCopyBridge(import.meta.env.DEV || import.meta.env.MODE === 'e2e')
 
 // 自動テスト（scripts/e2e）から部品を読み込む窓口（開発サーバーと、自動テスト用にまとめた版だけ。公開する版には入らない）
 if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') void import('./testImports').then((m) => m.install())
