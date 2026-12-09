@@ -83,6 +83,14 @@ export const Icon = {
   toSectionEnd: svg(<path d="M6 4.5h12v6H6zM12 13v5M9.5 15.5L12 18l2.5-2.5M5 20.5h14" />),
   // 表の画像を切り抜く（トンボ）・全体に戻す（枠）
   crop: svg(<path d="M7 3v14h14M3 7h14v14" />),
+  // 図の枠：つける（四角の線）・外す（点線の四角に斜めの線）。依頼者の選択 2026-12-09 mockups/v139
+  frame: svg(<rect x={5} y={5} width={14} height={14} rx={0.5} />),
+  unframe: svg(
+    <>
+      <rect x={5} y={5} width={14} height={14} rx={0.5} strokeDasharray="2.2 2" />
+      <path d="M3.5 20.5 20.5 3.5" />
+    </>,
+  ),
   whole: svg(<path d="M4.5 5.5h15v13h-15zM8 9.5h8v5H8z" />),
   // 図の並びから外す（横の2枚を上下に）・横に並べる（上下の2枚を横に）
   splitRow: svg(<path d="M3.5 4.5h7v6h-7zM13.5 13.5h7v6h-7zM14.5 7.5h4.5v3M9.5 16.5H5v-3" />),

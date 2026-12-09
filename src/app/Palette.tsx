@@ -383,7 +383,13 @@ function TrimTool({ makeTarget, title }: { makeTarget: () => TrimTarget | null; 
  * スマホの図の道具の「写真」：押すと、上に「差し替え」「トリミング」（キーボードの上の「見出し」と同じ動き）。
  * トリミングが増えて、横に並んだ図の道具が7つになり、画面の幅に入らなかった（依頼者の選択 2026-11-03 mockups/v99 案C。図が1枚のときも同じ形）
  */
-function FigurePhotoMenu({ onReplace, makeTarget }: { onReplace: () => void; makeTarget: (() => TrimTarget | null) | null }) {
+/** 図の枠の道具（コースの設定で図に枠をつけるときだけ）：off は、この図の枠を外してあるか。onToggle(on) で、つける・外す */
+interface FrameTool {
+  off: boolean
+  onToggle: (on: boolean) => void
+}
+
+function FigurePhotoMenu({ onReplace, makeTarget, frame }: { onReplace: () => void; makeTarget: (() => TrimTarget | null) | null; frame?: FrameTool | null }) {
   const [open, setOpen] = useState(false)
   const [target, setTarget] = useState<TrimTarget | null>(null)
   return (
@@ -416,6 +422,21 @@ function FigurePhotoMenu({ onReplace, makeTarget }: { onReplace: () => void; mak
             >
               {Icon.crop}
               <span>トリミング</span>
+            </button>
+          )}
+          {/* 図の枠（コースの設定で図に枠をつけるときだけ。依頼者の選択 2026-12-09 mockups/v139：「写真」の中に） */}
+          {frame && (
+            <button
+              className="tb tb-frame"
+              title={frame.off ? 'この図に、枠をつける' : 'この図だけ、枠を外す'}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setOpen(false)
+                frame.onToggle(frame.off)
+              }}
+            >
+              {frame.off ? Icon.frame : Icon.unframe}
+              <span>{frame.off ? '枠をつける' : '枠を外す'}</span>
             </button>
           )}
         </span>
@@ -600,13 +621,24 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
       if (!info) return null
       return { kind: 'figure', label: `図${n ?? ''}`, src: info.url, imageRatio: info.widthPx / info.heightPx, crop: figure?.crop ?? null, onApply: (crop) => editor.setFigureCrop(figureId, crop) }
     }
+    // 図の枠（コースの設定で図に枠をつけるときだけ。写真を入れた図だけ。依頼者の選択 2026-12-09 mockups/v139）
+    const frame: FrameTool | null = !template && figure?.imageId && editor.figureFrames() ? { off: figure.noFrame === true, onToggle: (on) => editor.setFigureFrame(figureId, on) } : null
     return (
       <div className="group ctx">
         <div className="ctx-label">この図</div>
         {/* ひな形を作る画面では、写真は選ばない（図は空の枠。写真は学生が入れる）。スマホは「写真」1つにまとめる（mockups/v99 案C） */}
-        {!template && phone && <FigurePhotoMenu key={figureId} onReplace={() => void editor.replaceFigureImage(figureId)} makeTarget={figure?.imageId ? trimTarget : null} />}
+        {!template && phone && <FigurePhotoMenu key={figureId} onReplace={() => void editor.replaceFigureImage(figureId)} makeTarget={figure?.imageId ? trimTarget : null} frame={frame} />}
         {!template && !phone && <Tool label="差し替え" icon={Icon.replace} title="写真を差し替える" onClick={() => void editor.replaceFigureImage(figureId)} />}
         {!template && !phone && figure?.imageId && <TrimTool title="この図の写真の、紙面に出す範囲を決める（形も選べます：元の形・縦長・正方形・横長・自由）" makeTarget={trimTarget} />}
+        {!phone && frame && (
+          <Tool
+            label={frame.off ? '枠をつける' : '枠を外す'}
+            className="tb-frame"
+            icon={frame.off ? Icon.frame : Icon.unframe}
+            title={frame.off ? 'この図に、枠をつける' : 'この図だけ、枠を外す（コースの決まりで、図には枠が付きます）'}
+            onClick={() => frame.onToggle(frame.off)}
+          />
+        )}
         {!template && <Tool label="もう1枚" icon={Icon.beside} title="この図のすぐ後ろにもう1枚入れる（本文の参照の後ろにも「（図n）」が入ります）" onClick={() => void editor.addFigureBeside(figureId)} />}
         {/* 1つ上へ・1つ下へ（段落・表を1つずつ越える。中見出しの中だけ。上は本文の（図n）の段落まで。依頼者の選択 2026-10-23・24） */}
         <Tool label="上へ" className="tb-move" icon={Icon.moveUp} title={place.upBlock ? FIGURE_MOVE_WHY[place.upBlock]('up', n) : place.upJoin ? 'この図を、上の図の横に並べる（図の番号は、本文で出てくる順にそろいます）' : 'この図を、1つ上（前の段落などの上）へ動かす（図の番号は、紙面の順にそろいます）'} disabled={!place.up} onWhy={phone ? (why) => editor.showNotice(why) : undefined} onClick={() => void editor.moveFigure(figureId, 'up')} />

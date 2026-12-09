@@ -18,6 +18,11 @@ export function usesSubtitle(config: YearConfig, courseId: string): boolean {
   return !findCourse(config, courseId)?.noSubtitle
 }
 
+/** そのコースで、本文の図に枠をつけるか（学生は図ごとに外せる。依頼者の選択 2026-12-09 mockups/v139）。コースがまだ決まっていないときはつけない */
+export function usesFigureFrame(config: YearConfig, courseId: string): boolean {
+  return findCourse(config, courseId)?.figureFrame === true
+}
+
 /** そのコースの所属の名前（先生が登録した順。空の名前は除く。所属を使わないコース・コースがまだ決まっていないときは []） */
 export function courseGroups(config: YearConfig, courseId: string): string[] {
   const groups = findCourse(config, courseId)?.groups

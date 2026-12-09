@@ -182,6 +182,17 @@ figure .fig-crop > img {
   max-width: none;
 }
 
+/*
+ * 図の枠（コースの設定で、本文の図に枠をつけるとき：document.ts の bodyClass。学生が外した図は data-no-frame）。
+ * 写真のふちの内側に線を引く（outline を内側へずらす）ので、図の大きさも紙面の組み方も変わらない。
+ * 線は限りなく黒に近い灰色の 0.5pt（依頼者の選択 2026-12-09 mockups/v139 案A＋色）
+ */
+section.body.frames figure:not([data-no-frame]) > img,
+section.body.frames figure:not([data-no-frame]) > .fig-crop {
+  outline: 0.5pt solid #333;
+  outline-offset: -0.5pt;
+}
+
 figcaption,
 .table-caption {
   text-align: center;

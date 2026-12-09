@@ -43,7 +43,7 @@ function migrateBlock(b: Raw): BodyBlock | null {
     case 'pageBreak':
       return { type: 'pageBreak', id: idOf(b, 'pb') }
     case 'figureRow':
-      return { type: 'figureRow', id: idOf(b, 'g'), figures: list(b.figures).map((f) => ({ id: idOf(f, 'f'), imageId: str(f.imageId), caption: str(f.caption), ...figureCrop(f.crop) })) }
+      return { type: 'figureRow', id: idOf(b, 'g'), figures: list(b.figures).map((f) => ({ id: idOf(f, 'f'), imageId: str(f.imageId), caption: str(f.caption), ...figureCrop(f.crop), ...(f.noFrame === true ? { noFrame: true } : {}) })) }
     case 'table':
       return {
         type: 'table',

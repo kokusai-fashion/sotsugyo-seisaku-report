@@ -151,6 +151,11 @@ export interface Figure {
    * 省略したら写真の全体。図の形は、この範囲の形になる（依頼者の選択 2026-11-03、mockups/v94 案2）
    */
   crop?: FigureCrop
+  /**
+   * この図だけ枠を外す（コースの設定で図に枠を付けるとき：config の Course.figureFrame。依頼者の選択 2026-12-09 mockups/v139）。
+   * 枠を付けないコースでは使わない（残っていても何も変わらない）
+   */
+  noFrame?: boolean
 }
 
 /** 図のトリミングの範囲（写真の幅・高さに対する割合） */

@@ -132,6 +132,14 @@ describe('migrateReport', () => {
     expect(empty.basicInfo).not.toHaveProperty('groupAt')
   })
 
+  it('図の「枠を外す」の印を残す（true のときだけ。mockups/v139）', () => {
+    const figures = (noFrame: unknown) => [{ type: 'chapter', id: 'c', title: 'Ⅰ', blocks: [{ type: 'figureRow', id: 'g', figures: [{ id: 'f', imageId: 'i', caption: 'デザイン画', noFrame }] }] }]
+    const figureOf = (r: ReturnType<typeof migrateReport>) => (r.body[0].blocks[0] as unknown as { figures: Record<string, unknown>[] }).figures[0]
+    expect(figureOf(migrateReport({ formatVersion: 2, body: figures(true) })).noFrame).toBe(true)
+    expect(figureOf(migrateReport({ formatVersion: 2, body: figures('yes') }))).not.toHaveProperty('noFrame')
+    expect(figureOf(migrateReport({ formatVersion: 2, body: figures(undefined) }))).not.toHaveProperty('noFrame')
+  })
+
   it('「あとで読み込む」の印を残す（true のときだけ。mockups/v135）', () => {
     expect(migrateReport({ formatVersion: 2, body: [], wordLater: true }).wordLater).toBe(true)
     expect(migrateReport({ formatVersion: 2, body: [], wordLater: 'yes' })).not.toHaveProperty('wordLater')

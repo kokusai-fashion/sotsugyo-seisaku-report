@@ -1,4 +1,4 @@
-import { findCourse, subtitleInputOnly, type YearConfig } from '../config'
+import { findCourse, subtitleInputOnly, usesFigureFrame, type YearConfig } from '../config'
 import { abstractCapacity, checkReportDetailed, type ReportFinding } from '../checker/reportChecks'
 import { FIELD_IDS, REFERENCES_ANCHOR, TOC_TEXT, type AbstractGate } from '../layout/document'
 import type { LayoutInfo, PageKind } from '../layout/measure'
@@ -4753,6 +4753,26 @@ export class ReportEditor {
       body: r.body.map((c) => ({
         ...c,
         blocks: c.blocks.map((b) => (b.type === 'figureRow' && b.figures.some((f) => f.id === figureId) ? { ...b, figures: b.figures.map((f) => (f.id === figureId ? withCrop(f, crop) : f)) } : b)),
+      })),
+    }))
+  }
+
+  /** 学生のコースで、本文の図に枠をつけるか（コースの設定。学生は図ごとに外せる：setFigureFrame。依頼者の選択 2026-12-09 mockups/v139） */
+  figureFrames(): boolean {
+    return usesFigureFrame(this.config, this.report.basicInfo.courseId)
+  }
+
+  /** この図の枠をつける・外す（on が false で、この図だけ外す。コースの設定で図に枠をつけるときの道具） */
+  setFigureFrame(figureId: string, on: boolean): void {
+    this.update((r) => ({
+      ...r,
+      body: r.body.map((c) => ({
+        ...c,
+        blocks: c.blocks.map((b) =>
+          b.type === 'figureRow' && b.figures.some((f) => f.id === figureId)
+            ? { ...b, figures: b.figures.map((f) => (f.id !== figureId ? f : on ? (({ noFrame: _, ...rest }) => rest)(f) : { ...f, noFrame: true })) }
+            : b,
+        ),
       })),
     }))
   }

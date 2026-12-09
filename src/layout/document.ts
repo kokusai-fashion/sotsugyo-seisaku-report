@@ -1,4 +1,4 @@
-import { findCourse, type YearConfig } from '../config'
+import { findCourse, usesFigureFrame, type YearConfig } from '../config'
 import type { Chapter, Reference, Report } from '../model/types'
 import { photoGrid, shownPhotos } from '../model/photos'
 import { bodyContentHtml, chapterHtmls, chapterLabel, chapterNumberIndex, chapterSentinelHtml, escapeHtml, headingLabels, type BodyRenderOptions } from './bodyHtml'
@@ -434,9 +434,17 @@ ${body}
 </html>`
 }
 
+/**
+ * 本文の section の class。コースの設定で図に枠をつけるときは frames（枠は reportCss.ts。学生が外した図は data-no-frame：bodyHtml.ts。
+ * 依頼者の選択 2026-12-09 mockups/v139）
+ */
+function bodyClass(report: Report, config: YearConfig): string {
+  return usesFigureFrame(config, report.basicInfo.courseId) ? 'body frames' : 'body'
+}
+
 /** 本文から後ろ（本文・引用参考文献・作品写真）。ページ番号は本文の1ページ目を「1」とし、引用参考文献まで続ける */
-function mainHtml(report: Report, options: DocumentRenderOptions): string {
-  return `<section class="body">
+function mainHtml(report: Report, config: YearConfig, options: DocumentRenderOptions): string {
+  return `<section class="${bodyClass(report, config)}">
 ${bodyContentHtml(report.body, options)}
 </section>
 ${referencesHtml(report)}
@@ -449,7 +457,7 @@ export function buildReportDocument(report: Report, config: YearConfig, options:
     `${coverHtml(report, config, options)}
 ${abstractHtml(report, config, options.abstractGate)}
 ${tocHtml(report, options.tocPageNumbers ?? {}, options.allChapters)}
-${mainHtml(report, options)}`,
+${mainHtml(report, config, options)}`,
   )
 }
 
@@ -475,7 +483,7 @@ export interface ReportParts {
 export function buildReportParts(report: Report, config: YearConfig, options: DocumentRenderOptions, splitChapters = true): ReportParts {
   const chapters = chapterHtmls(report.body, options)
   const split = splitChapters && chapters.length > 1
-  const section = (inner: string) => `<section class="body">\n${inner}\n</section>`
+  const section = (inner: string) => `<section class="${bodyClass(report, config)}">\n${inner}\n</section>`
   return {
     cover: documentHtml(config, coverHtml(report, config, options)),
     abstract: documentHtml(config, abstractHtml(report, config, options.abstractGate)),
@@ -483,7 +491,7 @@ export function buildReportParts(report: Report, config: YearConfig, options: Do
     chapters: split
       ? chapters.slice(0, -1).map((html, i) => documentHtml(config, section(`${html}\n${chapterSentinelHtml(report.body[i + 1], chapterNumberIndex(report.body[i + 1], i + 1, options))}`)))
       : [],
-    tail: split ? documentHtml(config, `${section(chapters[chapters.length - 1])}\n${referencesHtml(report)}\n${photosHtml(report, options)}`) : documentHtml(config, mainHtml(report, options)),
+    tail: split ? documentHtml(config, `${section(chapters[chapters.length - 1])}\n${referencesHtml(report)}\n${photosHtml(report, options)}`) : documentHtml(config, mainHtml(report, config, options)),
   }
 }
 

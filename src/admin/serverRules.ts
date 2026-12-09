@@ -147,6 +147,23 @@ export function applyPermissions(config: YearConfig, permissions: Record<string,
 }
 
 /**
+ * 指定したコースの「図の枠」を書き換える（Code.js の applyFrames_。値は「つける」なら true。つけないなら項目ごと消す。依頼者の選択 2026-12-09 mockups/v139）。
+ * 書き換えたコースの名前を返す
+ */
+export function applyFrames(config: YearConfig, frames: Record<string, unknown>): string[] {
+  const names: string[] = []
+  config.courses.forEach((course) => {
+    if (!Object.prototype.hasOwnProperty.call(frames, course.id)) return
+    const on = frames[course.id]
+    if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の図の枠の設定が正しくありません')
+    if (on) course.figureFrame = true
+    else delete course.figureFrame
+    names.push(course.name)
+  })
+  return names
+}
+
+/**
  * 指定したコースの「サブタイトルを使うか」を書き換える（Code.js の applySubtitles_。値は「使わない」なら true。使うなら項目ごと消す）。
  * 書き換えたコースの名前を返す
  */
@@ -232,6 +249,7 @@ export function checkConfig(config: unknown): void {
     if (course.notice !== undefined && course.notice !== null) checkText(course.notice, LIMITS.notice, '「' + name + '」のお知らせ')
     if (course.blankRowsOk !== undefined && typeof course.blankRowsOk !== 'boolean') throw new Error('「' + name + '」の表の空の行の設定が正しくありません')
     if (course.noSubtitle !== undefined && typeof course.noSubtitle !== 'boolean') throw new Error('「' + name + '」のサブタイトルを使うかの設定が正しくありません')
+    if (course.figureFrame !== undefined && typeof course.figureFrame !== 'boolean') throw new Error('「' + name + '」の図の枠の設定が正しくありません')
     if (course.permission !== undefined && course.permission !== null) checkPermission(course.permission, name)
     if (course.groups !== undefined && course.groups !== null) checkGroups(course.groups, name)
     if ((course.checkById !== undefined && typeof course.checkById !== 'boolean') || (course.checkOneColumn !== undefined && typeof course.checkOneColumn !== 'boolean')) {

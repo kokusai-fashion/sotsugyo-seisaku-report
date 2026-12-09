@@ -29,6 +29,8 @@ const SUBTITLE_OFF_HINT = '表紙と抄録にサブタイトルの行を出し�
 /** お知らせの欄の例（依頼者の指定 2026-11-05） */
 const NOTICE_EXAMPLE = '例：夏休み明けの初回授業時に、第1回目の途中点検を提出してください。'
 /** 表の空の行の説明（ひな形で枠を用意し、少なければ空欄の行のままでよいコースのため） */
+/** 図の枠の説明（mockups/v139 の言葉） */
+const FRAME_HINT = '本文の図の写真に、細い線の枠が付きます。学生は、図ごとに枠を外せます（作品写真のページと、表の中の写真には付きません）'
 const BLANK_ROWS_HINT = '空のままの表の行を、セルフチェックで「空いている所」に数えません（ひな形で表の枠を用意するときに）'
 /**
  * 先生の許可の説明（mockups/v103 の言葉。点検表の列の名前だけ、今の点検表に合わせて「抄録許可」にした：
@@ -321,6 +323,13 @@ function CourseItem({
               </label>
             </Row>
           )}
+          {/* 図の枠（コースごと。管理者もそのコースの先生も切り替えられる：依頼者の選択 2026-12-09 mockups/v139） */}
+          <Row label="図の枠" htmlFor={`c-${course.id}-frame`} hint={FRAME_HINT} changed={changed('figureFrame')} icon={AdminIcon.frame} tone="t-subtitle">
+            <label className="toggle-label" data-on="使う" data-off="使わない">
+              <input id={`c-${course.id}-frame`} type="checkbox" role="switch" checked={course.figureFrame === true} onChange={(e) => onChange({ ...course, figureFrame: e.target.checked || undefined })} />
+              本文の図に枠をつける
+            </label>
+          </Row>
           {/* 先生の許可（コースごと。管理者もそのコースの先生も切り替えられる：依頼者の選択 2026-11-04。mockups/v103 ①） */}
           <PermissionRow course={course} changed={changed('permission')} onChange={onChange} />
         </div>

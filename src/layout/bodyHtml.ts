@@ -205,7 +205,8 @@ function renderFigure(f: Figure, size: FigureSize, number: number, options: Body
     : null
   // ひな形で用意した、まだ写真を入れていない枠は、クリックして写真を選ぶ枠にする
   const picture = cropped ?? (f.imageId ? `<img src="${src}" style="${style}" alt="">` : `<div class="figure-slot" style="${style}"></div>`)
-  return `<figure data-figure-id="${escapeHtml(f.id)}"${f.imageId ? '' : ' data-empty-figure'}>${picture}<figcaption>${captionHtml('図', number, f.caption, f.id)}</figcaption></figure>`
+  // 学生が枠を外した図（コースの設定で枠をつけるときだけ効く：document.ts の bodyClass と reportCss.ts。依頼者の選択 2026-12-09 mockups/v139）
+  return `<figure data-figure-id="${escapeHtml(f.id)}"${f.imageId ? '' : ' data-empty-figure'}${f.noFrame ? ' data-no-frame' : ''}>${picture}<figcaption>${captionHtml('図', number, f.caption, f.id)}</figcaption></figure>`
 }
 
 /**

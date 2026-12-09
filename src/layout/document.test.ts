@@ -102,6 +102,39 @@ describe('表紙の氏名が長いとき、下線の幅の1行に入るまで文
   })
 })
 
+describe('図の枠（コースの設定。学生は図ごとに外せる：依頼者の選択 2026-12-09 mockups/v139）', () => {
+  const options = { imageSrc: (id: string) => `img/${id}`, photoSrc: (id: string) => `photo/${id}`, figureSize: () => ({ widthMm: 60, heightMm: 45 }) }
+  const withFigures = (frame: boolean) => {
+    const config = { ...currentConfig, courses: currentConfig.courses.map((c) => (c.id === 'film-stage-costume' ? { ...c, ...(frame ? { figureFrame: true } : {}) } : c)) }
+    const report = createReport(config)
+    report.basicInfo = { ...report.basicInfo, courseId: 'film-stage-costume' }
+    report.body = [
+      { id: 'c1', title: '企画', blocks: [{ type: 'figureRow', id: 'g1', figures: [{ id: 'f1', imageId: 'i1', caption: 'デザイン画' }, { id: 'f2', imageId: 'i2', caption: '後ろ', noFrame: true }] }] },
+      { id: 'c2', title: 'まとめ', blocks: [{ type: 'paragraph', id: 'p1', content: [{ type: 'text', text: '本文。' }] }] },
+    ]
+    return { config, report }
+  }
+
+  it('枠をつけるコース：本文の section に frames。外した図には data-no-frame（全体を組んでも、分けて組んでも同じ）', () => {
+    const { config, report } = withFigures(true)
+    const whole = buildReportDocument(report, config, options)
+    expect(whole).toContain('<section class="body frames">')
+    expect(whole).toContain('<figure data-figure-id="f2" data-no-frame>')
+    expect(whole).toContain('<figure data-figure-id="f1">')
+    const parts = buildReportParts(report, config, options)
+    expect(parts.chapters[0]).toContain('<section class="body frames">')
+    expect(parts.tail).toContain('<section class="body frames">')
+  })
+
+  it('枠をつけないコース：今までどおり（section は body だけ）。枠の CSS は frames の中だけに効く', () => {
+    const { config, report } = withFigures(false)
+    const whole = buildReportDocument(report, config, options)
+    expect(whole).toContain('<section class="body">')
+    expect(whole).not.toContain('class="body frames"')
+    expect(documentCss()).toContain('section.body.frames figure:not([data-no-frame]) > img')
+  })
+})
+
 describe('サブタイトルを使わないコース（依頼者の選択 2026-11-09）', () => {
   const noSub = () => {
     const config = { ...currentConfig, courses: currentConfig.courses.map((c) => (c.id === 'film-stage-costume' ? { ...c, noSubtitle: true } : c)) }

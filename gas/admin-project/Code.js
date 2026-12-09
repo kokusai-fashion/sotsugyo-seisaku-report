@@ -228,6 +228,10 @@ function saveTeacherEdits(year, edits, expectedUpdatedAt) {
     if (edits.subtitles && typeof edits.subtitles === 'object' && Object.keys(edits.subtitles).length) {
       done.push('サブタイトルを使うかを保存（' + applySubtitles_(config, edits.subtitles).join('・') + '）')
     }
+    // 図の枠（先生も切り替えられる：依頼者の選択 2026-12-09 mockups/v139）
+    if (edits.frames && typeof edits.frames === 'object' && Object.keys(edits.frames).length) {
+      done.push('図の枠を保存（' + applyFrames_(config, edits.frames).join('・') + '）')
+    }
     if (edits.words !== undefined && edits.words !== null) {
       config.wordChecks = cleanWords_(edits.words)
       done.push('書き間違えやすい語を保存（' + config.wordChecks.length + '語）')
@@ -310,6 +314,23 @@ function applyPermissions_(config, permissions) {
     if (p && p.final === true) next.final = true
     if (Object.keys(next).length) course.permission = next
     else delete course.permission
+    names.push(course.name)
+  })
+  return names
+}
+
+/**
+ * 指定したコースの「図の枠」を書き換える（値は「つける」なら true。つけないなら項目ごと消す。src/admin/serverRules.ts の applyFrames と同じ。
+ * 依頼者の選択 2026-12-09 mockups/v139）。書き換えたコースの名前を返す
+ */
+function applyFrames_(config, frames) {
+  const names = []
+  config.courses.forEach((course) => {
+    if (!Object.prototype.hasOwnProperty.call(frames, course.id)) return
+    const on = frames[course.id]
+    if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の図の枠の設定が正しくありません')
+    if (on) course.figureFrame = true
+    else delete course.figureFrame
     names.push(course.name)
   })
   return names
@@ -929,6 +950,7 @@ function checkConfig_(config) {
     if (course.notice !== undefined && course.notice !== null) checkText_(course.notice, LIMITS.notice, '「' + name + '」のお知らせ')
     if (course.blankRowsOk !== undefined && typeof course.blankRowsOk !== 'boolean') throw new Error('「' + name + '」の表の空の行の設定が正しくありません')
     if (course.noSubtitle !== undefined && typeof course.noSubtitle !== 'boolean') throw new Error('「' + name + '」のサブタイトルを使うかの設定が正しくありません')
+    if (course.figureFrame !== undefined && typeof course.figureFrame !== 'boolean') throw new Error('「' + name + '」の図の枠の設定が正しくありません')
     if (course.permission !== undefined && course.permission !== null) checkPermission_(course.permission, name)
     if (course.groups !== undefined && course.groups !== null) checkGroups_(course.groups, name)
     if ((course.checkById !== undefined && typeof course.checkById !== 'boolean') || (course.checkOneColumn !== undefined && typeof course.checkOneColumn !== 'boolean')) {
@@ -2606,7 +2628,7 @@ function requireCourseAccess_(user, courseId) {
 function requireOwnCourseEdits_(user, edits) {
   const m = memberOf_(user)
   if (!m || m.role === ROLE_ADMIN || !m.courseId) return
-  ;['templates', 'notices', 'permissions', 'subtitles', 'sheets'].forEach((key) => {
+  ;['templates', 'notices', 'permissions', 'subtitles', 'frames', 'sheets'].forEach((key) => {
     const part = edits && edits[key]
     if (!part || typeof part !== 'object') return
     Object.keys(part).forEach((id) => {
