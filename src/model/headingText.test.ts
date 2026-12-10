@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { headingFromText, markedLine, numberedLine, subheadingTitle, typedHeading } from './headingText'
+import { headingFromText, isReferencesTitle, markedLine, numberedLine, subheadingTitle, typedHeading } from './headingText'
 
 describe('段落に打った見出しの形（typedHeading）', () => {
   it('大見出し：「Ⅲ．まとめ」、英字の「I.」「II.」、全角の英字の「Ｉ．」。番号は除き、名前だけにする', () => {
@@ -112,5 +112,19 @@ describe('「2-1 仮縫い」の形（学生の試し 2回目 2026-10-29）', ()
     expect(typedHeading('2.5cm短くした')).toBeNull()
     expect(typedHeading('2-3cm幅のテープ')).toBeNull()
     expect(headingFromText('2-1 パターンと仮縫い')).toBeNull()
+  })
+})
+
+describe('参考文献の題（isReferencesTitle）', () => {
+  it('語のつなぎ方が違っても、文献を表す語だけの題なら参考文献とみなす（プロデューサー・ジャーナリストコースの先生から 2026-12-10）', () => {
+    for (const t of ['参考文献', '引用・参考文献', '引用文献、参考文献', '引用文献，参考文献', '引用文献/参考文献', '引用文献 参考文献', '引用文献及び参考文献', '参考文献と参考URL', '参考文献・参考サイト', '参考文献・Webサイト', '【引用・参考文献】', '参考文献一覧', '参考資料', '出典', '文献']) {
+      expect(isReferencesTitle(t), t).toBe(true)
+    }
+  })
+
+  it('文の形の題や、ほかの語の入った題、「資料」「URL」だけの題は当てない', () => {
+    for (const t of ['参考にした資料', '文献調査', '資料', 'URL', '引用', '参考文献を読んで考えたこと', '制作の参考', 'まとめと参考文献の整理']) {
+      expect(isReferencesTitle(t), t).toBe(false)
+    }
   })
 })

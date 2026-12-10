@@ -1,5 +1,6 @@
 // 届いた声 1208-003：本文の大見出し「参考文献」の下に文献を並べると、「文末に「。」を付ける」「体言止め」が出て、改行するたびに「。」が付いた。
 // コースによっては、引用・参考文献を本文の大見出しの1つとして書く（依頼者 2026-12-08）。参考文献の見出しの下の段落は文献の並びとして扱う。
+// 見出しは、プロデューサー・ジャーナリストコースの学生が実際に付けていた「引用文献、参考文献」（読点でつなぐ。2026-12-10 まで当たっていなかった）で試す。
 // これだけを流すときは node scripts/e2e/run.mjs refs1208
 import { withEdge } from '../poc/edge.mjs'
 import { stubConfig } from './configStub.mjs'
@@ -47,9 +48,9 @@ await withEdge(async (browser) => {
     })
   const before = await pagesRow()
 
-  // 本文の最後に、大見出し「参考文献」と空の段落を足す
+  // 本文の最後に、大見出し「引用文献、参考文献」と空の段落を足す
   await page.evaluate(() =>
-    window.__editor.update((r) => ({ ...r, body: [...r.body, { id: 'cRefs', title: '参考文献', blocks: [{ type: 'paragraph', id: 'rp1', content: [{ type: 'text', text: '' }] }] }] })),
+    window.__editor.update((r) => ({ ...r, body: [...r.body, { id: 'cRefs', title: '引用文献、参考文献', blocks: [{ type: 'paragraph', id: 'rp1', content: [{ type: 'text', text: '' }] }] }] })),
   )
   await ready()
   await page.evaluate(() => window.__editor.goToPage(window.__editor.pageOfBlock('rp1'), 'none'))
@@ -69,8 +70,8 @@ await withEdge(async (browser) => {
   await ready()
   await wait(600)
   const refs = await texts()
-  check('大見出し「参考文献」の下：URL の行で Enter しても「。」が付かない', refs[0] === URL_LINE, JSON.stringify(refs))
-  check('大見出し「参考文献」の下：本の行を Esc で書き終えても「。」が付かない', refs[1] === BOOK_LINE, JSON.stringify(refs))
+  check('大見出し「引用文献、参考文献」の下：URL の行で Enter しても「。」が付かない', refs[0] === URL_LINE, JSON.stringify(refs))
+  check('大見出し「引用文献、参考文献」の下：本の行を Esc で書き終えても「。」が付かない', refs[1] === BOOK_LINE, JSON.stringify(refs))
 
   // 「参考文献」の章のページは、セルフチェックの本文のページに数えない（手順書。依頼者の選択 2026-12-08）
   const after = await pagesRow()

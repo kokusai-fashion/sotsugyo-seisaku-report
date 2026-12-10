@@ -643,7 +643,7 @@ describe('本文の「参考文献」の見出しの下（届いた声 1208-003�
   const of = (r: Report, id: string) => checkReport(r, currentConfig, layout()).filter((f) => f.blockId === id).map((f) => f.ruleId)
 
   it('大見出し「参考文献」の下の段落には、文末の「。」・体言止め・1文の長さを出さない（ほかのルールは出す）', () => {
-    for (const title of ['参考文献', '引用・参考文献', '引用文献', '参考URL', 'Ⅺ．参考文献']) {
+    for (const title of ['参考文献', '引用・参考文献', '引用文献', '参考URL', 'Ⅺ．参考文献', '引用文献、参考文献', '引用文献・参考文献・参考URL']) {
       const r = withChapter(title)
       expect(of(r, 'r1'), title).not.toContain('sentence-end')
       expect(of(r, 'r1'), title).not.toContain('taigen-dome')

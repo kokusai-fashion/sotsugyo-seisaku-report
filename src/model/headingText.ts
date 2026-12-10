@@ -171,10 +171,15 @@ export function numberedLine(line: string): TypedHeading | null {
 const comparableTitle = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
 
 /**
- * 参考文献の題（「参考文献」「引用・参考文献」「参考資料」「参考URL」など。記号を除いて比べる。番号は、呼ぶ側で除く）。
- * Word から読み込むとき（import/wordImport.ts）と、本文の見出しが参考文献のとき（editor/reportOps.ts の referenceParagraphIds）に使う
+ * 参考文献の題（「参考文献」「引用・参考文献」「引用文献、参考文献」「参考資料」「参考URL」など。記号を除いて比べる。番号は、呼ぶ側で除く）。
+ * Word から読み込むとき（import/wordImport.ts）と、本文の見出しが参考文献のとき（editor/reportOps.ts の referenceParagraphIds）に使う。
+ * 語のつなぎ方（「・」「、」「／」「及び」など）は学生ごとに違うので、つなぎを除き、文献を表す語だけでできているかで見る
+ * （「引用文献、参考文献」が当たらず、文献の行に「。」を求めていた：届いた声 1208-003 のあとのプロデューサー・ジャーナリストコースの先生から 2026-12-10）。
+ * 「資料」「URL」だけの題は、付録のこともあるので当てない（「文献」「参考」「出典」のどれかを含むときだけ）
  */
 export function isReferencesTitle(text: string): boolean {
-  const t = comparableTitle(text).replace(/^[【［\[〈《<■●◆・]+|[】］\]〉》>:：]+$/g, '')
-  return /^(引用・?参考文献|参考・?引用文献|引用文献・?参考文献|参考文献・?引用文献|引用(及び|および)参考文献|引用文献|参考文献|参考資料|参考URL|参考サイト|参考文献・資料|参考資料・文献|文献)(一覧|リスト)?$/i.test(t)
+  const t = comparableTitle(text)
+    .replace(/^[【［\[〈《<■●◆・]+|[】］\]〉》>:：]+$/g, '')
+    .replace(/[・、,，/／&＆+＋]|及び|および|並びに|ならびに|と/g, '')
+  return /^(引用|参考|文献|資料|出典|URL|ウェブサイト|webサイト|サイト|ホームページ)+(一覧|リスト|等|など)?$/i.test(t) && /文献|参考|出典/.test(t)
 }
