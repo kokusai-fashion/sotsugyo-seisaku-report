@@ -23,6 +23,11 @@ export function usesFigureFrame(config: YearConfig, courseId: string): boolean {
   return findCourse(config, courseId)?.figureFrame === true
 }
 
+/** そのコースで、学生が大見出しを前のページに詰めてよいか（依頼者の選択 2026-12-10）。コースがまだ決まっていないときは詰めない */
+export function usesChapterJoin(config: YearConfig, courseId: string): boolean {
+  return findCourse(config, courseId)?.joinChapters === true
+}
+
 /** そのコースの所属の名前（先生が登録した順。空の名前は除く。所属を使わないコース・コースがまだ決まっていないときは []） */
 export function courseGroups(config: YearConfig, courseId: string): string[] {
   const groups = findCourse(config, courseId)?.groups

@@ -44,6 +44,8 @@ export interface GrowLayout {
   rows(id: string): { widthMm: number; heightMm: number }[][]
   /** 段落の位置（ページをまたげば複数。小さくして段落のページに収めるかを決めるのに使う。なければ、その見方はしない） */
   block?(id: string): Placed[]
+  /** その章（大見出しの ID）を、前の章のページに続けて組んだか（Chapter.joined。続けば、前の章の終わりの図の下に、その章が入る） */
+  joined?(chapterId: string): boolean
 }
 
 /** 組んだ紙面から、図のまとまりの位置と大きさを読み取る */
@@ -52,6 +54,7 @@ export function measureGrowLayout(pages: HTMLElement[]): GrowLayout {
   return {
     group: float.group,
     block: float.block,
+    joined: (chapterId) => pages.some((page) => !!page.querySelector(`h1.chapter.joined > [data-block-id="${CSS.escape(chapterId)}"]`)),
     rows: (id) =>
       pages.flatMap((page) =>
         [...page.querySelectorAll(`.figure-group[data-group-id="${CSS.escape(id)}"] .figure-row`)].map((row) =>
@@ -67,7 +70,9 @@ export function measureGrowLayout(pages: HTMLElement[]): GrowLayout {
  */
 export function decideFigureGrowth(layout: GrowLayout, chapters: Chapter[], deferred: ReadonlySet<string>, grow: FigureGrow, reset: Set<string>, blocked: Set<string>): FigureGrow {
   const next: FigureGrow = {}
-  for (const chapter of chapters) {
+  chapters.forEach((chapter, ci) => {
+    // 次の章が、この章のページに続く（前に詰めた）：章の終わりの後ろにも、次の章が流れ込む
+    const nextJoined = ci + 1 < chapters.length && !!layout.joined?.(chapters[ci + 1].id)
     chapter.blocks.forEach((block, index) => {
       if (block.type !== 'figureRow' || blocked.has(block.id)) return
       // 少しだけ入りきらないまとまりは、小さくしてそのページに収める（小さくするときは、大きくすることは考えない）
@@ -81,7 +86,7 @@ export function decideFigureGrowth(layout: GrowLayout, chapters: Chapter[], defe
       // 思われる：依頼者の判断 2026-11-05。写真を入れたら、今までどおり大きくする）
       if (block.figures.some((f) => !f.imageId)) return
       const after = chapter.blocks[index + 1]
-      if (after && after.type !== 'pageBreak' && !blankTail(chapter.blocks, index + 1)) return
+      if (after ? after.type !== 'pageBreak' && !blankTail(chapter.blocks, index + 1, nextJoined) : nextJoined) return
       const was = grow[block.id]
       const current = was?.scale ?? 1
       const places = layout.group(block.id)
@@ -111,7 +116,7 @@ export function decideFigureGrowth(layout: GrowLayout, chapters: Chapter[], defe
       if (scale < MIN_GROW) return
       next[block.id] = { scale: Math.abs(scale - current) < SAME_GROW ? current : scale, page: place.page }
     })
-  }
+  })
   return next
 }
 
@@ -171,15 +176,15 @@ export function reviseFigureGrowth(pages: HTMLElement[], chapters: Chapter[], de
 }
 
 /**
- * blocks[at] が、中身のない段落（ひな形の説明もない）で、章の終わりか改ページの前にあるか。
+ * blocks[at] が、中身のない段落（ひな形の説明もない）で、章の終わりか改ページの前にあるか（nextJoined：次の章が、この章のページに続く。章の終わりでも、後ろに文が流れ込む）。
  * 「＋ 文章の続きを書く」を押したばかりの段落など。大きくした図の下には1行分の空きを残してあるので、そこに入る。
  * そのあいだは図の大きさを変えない（押した・何も書かずに離れたときに、図が小さくなったり大きくなったりして、学生が戸惑うため。
  * 文字を打ち始めたら、元の大きさに戻す：依頼者の選択 2026-11-09）
  */
-function blankTail(blocks: Chapter['blocks'], at: number): boolean {
+function blankTail(blocks: Chapter['blocks'], at: number, nextJoined = false): boolean {
   const block = blocks[at]
   const next = blocks[at + 1]
-  if (block?.type !== 'paragraph' || block.hint || (next && next.type !== 'pageBreak')) return false
+  if (block?.type !== 'paragraph' || block.hint || (next ? next.type !== 'pageBreak' : nextJoined)) return false
   return block.content.every((node) => node.type === 'text' && !node.text.trim())
 }
 

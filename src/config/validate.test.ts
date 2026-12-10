@@ -37,6 +37,12 @@ describe('validateConfig', () => {
     expect(errors({ ...currentConfig, courses: [{ ...course, figureFrame: 'yes' as never }, ...currentConfig.courses.slice(1)] })).toEqual(['courses.0'])
   })
 
+  it('大見出しを詰める（joinChapters: true）は公開できる。true・false 以外の値は形が正しくない（依頼者の選択 2026-12-10）', () => {
+    const course = currentConfig.courses[0]
+    expect(validateConfig({ ...currentConfig, courses: [{ ...course, joinChapters: true }, ...currentConfig.courses.slice(1)] })).toEqual([])
+    expect(errors({ ...currentConfig, courses: [{ ...course, joinChapters: 'yes' as never }, ...currentConfig.courses.slice(1)] })).toEqual(['courses.0'])
+  })
+
   it('所属（mockups/v119）：文字の並びで20個まで・30字まで・空の名前なし・同じ名前は1つ。崩れていたら、学生のツールでは所属を使わない', () => {
     const course = currentConfig.courses[0]
     const withCourse = (patch: object) => ({ ...currentConfig, courses: [{ ...course, ...patch }, ...currentConfig.courses.slice(1)] })

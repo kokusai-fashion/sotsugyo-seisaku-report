@@ -809,9 +809,18 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
     )
   }
   if (editingKind === 'chapter' || editingKind === 'subheading') {
+    // 大見出し：前のページに詰める ⇄ 次のページから始める（コースで許したときだけ。2番目からの大見出し。届いた声 1210-001 から。依頼者の選択 2026-12-10 mockups/v140）
+    const joinable = editingKind === 'chapter' && !template && editor.canJoinChapter(editingId)
+    const joined = joinable && snap.report.body.find((c) => c.id === editingId)?.joined === true
     return (
       <div className="group ctx">
         <div className="ctx-label">この見出し</div>
+        {joinable &&
+          (joined ? (
+            <Tool label={'次の\nページへ'} icon={Icon.pageBreak} once title="この大見出しを、次のページから始める（前に詰めたのを戻す）" onClick={() => editor.setChapterJoined(editingId, false)} />
+          ) : (
+            <Tool label={'前に\n詰める'} icon={Icon.moveUp} once title="この大見出しを、前のページに続けて書く（改ページしない）" onClick={() => editor.setChapterJoined(editingId, true)} />
+          ))}
         <Tool label="削除" icon={Icon.remove} danger title={editingKind === 'chapter' ? 'この大見出しを削除（中の段落なども消えます）' : 'この中見出しを削除'} onClick={remove} />
       </div>
     )

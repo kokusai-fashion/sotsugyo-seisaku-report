@@ -3,6 +3,7 @@ import { currentConfig } from '../config'
 import { createReport } from '../model/newReport'
 import { ABSTRACT_SUBTITLE, abstractHtml, abstractRowFontPt, buildReportDocument, buildReportParts, COVER_SUBTITLE, coverHeadingPt, coverHtml, coverTextUnits, fitLineFontPt, formatReference, partList, refitLineFontPt, subtitleLine, textUnits, TOC_NOT_STARTED_NOTE, TOC_TARGET_ATTR, TOC_TEXT, yearDigits } from './document'
 import { documentCss } from './documentCss'
+import { reportCss } from './reportCss'
 
 describe('抄録の見出し（学籍番号・氏名と指導教員を1行に）', () => {
   it('文字の幅は全角を1、半角を0.5として数える', () => {
@@ -132,6 +133,44 @@ describe('図の枠（コースの設定。学生は図ごとに外せる：依�
     expect(whole).toContain('<section class="body">')
     expect(whole).not.toContain('class="body frames"')
     expect(documentCss()).toContain('section.body.frames figure:not([data-no-frame]) > img')
+  })
+})
+
+describe('大見出しを前のページに詰める（コースの設定。学生は大見出しごとに選ぶ：依頼者の選択 2026-12-10 mockups/v140）', () => {
+  const options = { imageSrc: (id: string) => `img/${id}`, photoSrc: (id: string) => `photo/${id}`, figureSize: () => ({ widthMm: 60, heightMm: 45 }) }
+  const p = (id: string) => ({ type: 'paragraph' as const, id, content: [{ type: 'text' as const, text: '本文。' }] })
+  const withChapters = (allow: boolean) => {
+    const config = { ...currentConfig, courses: currentConfig.courses.map((c) => (c.id === 'film-stage-costume' ? { ...c, ...(allow ? { joinChapters: true } : {}) } : c)) }
+    const report = createReport(config)
+    report.basicInfo = { ...report.basicInfo, courseId: 'film-stage-costume' }
+    report.body = [
+      { id: 'c1', title: '企画', blocks: [p('p1')], joined: true },
+      { id: 'c2', title: '制作', blocks: [p('p2')] },
+      { id: 'c3', title: 'まとめ', blocks: [p('p3')], joined: true },
+      { id: 'c4', title: '参考文献', blocks: [p('p4')] },
+    ]
+    return { config, report }
+  }
+
+  it('許したコース：2番目からの詰めた大見出しに joined（最初の大見出しには付かない）。分けて組むときは、詰めた章を前の章と1つにまとめる', () => {
+    const { config, report } = withChapters(true)
+    const whole = buildReportDocument(report, config, options)
+    expect(whole).toContain('<h1 class="chapter joined"')
+    expect(whole.match(/<h1 class="chapter joined"/g)).toHaveLength(1)
+    const parts = buildReportParts(report, config, options)
+    // 企画 ｜ 制作＋まとめ ｜ 参考文献（最後は tail）
+    expect(parts.chapters).toHaveLength(2)
+    expect(parts.chapters[1]).toContain('data-block-id="c3"')
+    expect(parts.chapters[1]).toContain('<h1 class="chapter" data-sentinel=""')
+    expect(parts.tail).toContain('data-block-id="c4"')
+    expect(reportCss()).toContain('h1.chapter.joined:not(:first-child)')
+  })
+
+  it('許していないコース：詰めた印があっても、今までどおり大見出しごとに新しいページ', () => {
+    const { config, report } = withChapters(false)
+    const whole = buildReportDocument(report, config, options)
+    expect(whole).not.toContain('chapter joined')
+    expect(buildReportParts(report, config, options).chapters).toHaveLength(3)
   })
 })
 

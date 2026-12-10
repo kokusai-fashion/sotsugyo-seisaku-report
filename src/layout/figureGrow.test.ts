@@ -66,6 +66,13 @@ describe('改ページ・章の終わりの直前の図を、下の空きに合�
     expect(decide(l, 'none')).toEqual({ g1: { scale: 1.5, page: 0 } })
   })
 
+  it('章の終わりの図でも、次の章を前に詰めた（同じページに続く）なら大きくしない（依頼者の選択 2026-12-10 mockups/v140）', () => {
+    const next: Chapter = { id: 'c2', title: 'まとめ', blocks: [{ type: 'paragraph', id: 'q1', content: [{ type: 'text', text: '本制作では' }] }] }
+    const l = layout([at(0, 120, 212)], [[size(60, 80)]])
+    expect(decideFigureGrowth({ ...l, joined: (id) => id === 'c2' }, [chapter('none'), next], new Set(), {}, new Set(), new Set())).toEqual({})
+    expect(decideFigureGrowth({ ...l, joined: () => false }, [chapter('none'), next], new Set(), {}, new Set(), new Set())).toEqual({ g1: { scale: 1.5, page: 0 } })
+  })
+
   it('後ろが中身のない段落（説明もない）だけなら、章の終わりと同じく大きくする。書き始めた・説明がある・後ろにまだ続くときは大きくしない（依頼者の選択 2026-11-09）', () => {
     const l = layout([at(0, 120, 212)], [[size(60, 80)]])
     const p = (id: string, text: string, hint?: string) => ({ type: 'paragraph' as const, id, content: [{ type: 'text' as const, text }], ...(hint ? { hint } : {}) })

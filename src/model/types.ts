@@ -75,6 +75,11 @@ export interface Chapter {
   id: string
   title: string
   blocks: BodyBlock[]
+  /**
+   * 改ページせずに、前の大見出しのページに続けて組む（学生が「前に詰める」を押した。コースで許したときだけ効く：Course.joinChapters。
+   * 最初の大見出しには効かない。届いた声 1210-001 から。依頼者の選択 2026-12-10）
+   */
+  joined?: boolean
 }
 
 export type BodyBlock = SubheadingBlock | ParagraphBlock | FigureRowBlock | TableBlock | PageBreakBlock

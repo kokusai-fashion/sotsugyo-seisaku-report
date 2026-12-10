@@ -232,6 +232,10 @@ function saveTeacherEdits(year, edits, expectedUpdatedAt) {
     if (edits.frames && typeof edits.frames === 'object' && Object.keys(edits.frames).length) {
       done.push('図の枠を保存（' + applyFrames_(config, edits.frames).join('・') + '）')
     }
+    // 大見出しを詰める（先生も切り替えられる：届いた声 1210-001 から。依頼者の選択 2026-12-10 mockups/v140）
+    if (edits.joins && typeof edits.joins === 'object' && Object.keys(edits.joins).length) {
+      done.push('大見出しを詰めるを保存（' + applyJoins_(config, edits.joins).join('・') + '）')
+    }
     if (edits.words !== undefined && edits.words !== null) {
       config.wordChecks = cleanWords_(edits.words)
       done.push('書き間違えやすい語を保存（' + config.wordChecks.length + '語）')
@@ -331,6 +335,23 @@ function applyFrames_(config, frames) {
     if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の図の枠の設定が正しくありません')
     if (on) course.figureFrame = true
     else delete course.figureFrame
+    names.push(course.name)
+  })
+  return names
+}
+
+/**
+ * 指定したコースの「大見出しを詰める」を書き換える（値は「詰めてよい」なら true。よくないなら項目ごと消す。src/admin/serverRules.ts の applyJoins と同じ。
+ * 届いた声 1210-001 から。依頼者の選択 2026-12-10 mockups/v140）。書き換えたコースの名前を返す
+ */
+function applyJoins_(config, joins) {
+  const names = []
+  config.courses.forEach((course) => {
+    if (!Object.prototype.hasOwnProperty.call(joins, course.id)) return
+    const on = joins[course.id]
+    if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の大見出しを詰めるの設定が正しくありません')
+    if (on) course.joinChapters = true
+    else delete course.joinChapters
     names.push(course.name)
   })
   return names
@@ -951,6 +972,7 @@ function checkConfig_(config) {
     if (course.blankRowsOk !== undefined && typeof course.blankRowsOk !== 'boolean') throw new Error('「' + name + '」の表の空の行の設定が正しくありません')
     if (course.noSubtitle !== undefined && typeof course.noSubtitle !== 'boolean') throw new Error('「' + name + '」のサブタイトルを使うかの設定が正しくありません')
     if (course.figureFrame !== undefined && typeof course.figureFrame !== 'boolean') throw new Error('「' + name + '」の図の枠の設定が正しくありません')
+    if (course.joinChapters !== undefined && typeof course.joinChapters !== 'boolean') throw new Error('「' + name + '」の大見出しを詰めるの設定が正しくありません')
     if (course.permission !== undefined && course.permission !== null) checkPermission_(course.permission, name)
     if (course.groups !== undefined && course.groups !== null) checkGroups_(course.groups, name)
     if ((course.checkById !== undefined && typeof course.checkById !== 'boolean') || (course.checkOneColumn !== undefined && typeof course.checkOneColumn !== 'boolean')) {
@@ -2628,7 +2650,7 @@ function requireCourseAccess_(user, courseId) {
 function requireOwnCourseEdits_(user, edits) {
   const m = memberOf_(user)
   if (!m || m.role === ROLE_ADMIN || !m.courseId) return
-  ;['templates', 'notices', 'permissions', 'subtitles', 'frames', 'sheets'].forEach((key) => {
+  ;['templates', 'notices', 'permissions', 'subtitles', 'frames', 'joins', 'sheets'].forEach((key) => {
     const part = edits && edits[key]
     if (!part || typeof part !== 'object') return
     Object.keys(part).forEach((id) => {

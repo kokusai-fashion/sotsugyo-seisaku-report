@@ -29,6 +29,9 @@ export const PHOTO_ROW_MM = 34.5
 /** その行のセルの画像の高さの上限（mm）。行の高さから、セルの上下の余白（2pt ずつ）・画像の下の余白（1mm）・枠線の分を引いて、少しゆとりを残す */
 export const PHOTO_IMAGE_MM = 31
 
+/** 前のページに詰めた大見出しの上の空き（行の数。プロデューサー・ジャーナリストコースの先生の選択 2026-12-10：2行あける） */
+const CHAPTER_JOIN_GAP_LINES = 2
+
 /** 本文ページの組版 CSS（余白 m で。省略はいまの余白） */
 export function reportCss(m: PageMargins = pageMargins()): string {
   const LINE_PITCH_PT = linePitchPt(m)
@@ -83,9 +86,15 @@ h1, h2 {
   break-after: avoid;
 }
 
-/* 大見出しは改ページして始める（テンプレート・サンプルと同じ） */
+/* 大見出しは改ページして始める（舞台衣装コースのやり方に合わせたもの。学科全体の決まりではない：依頼者 2026-12-10） */
 h1.chapter:not(:first-child) {
   break-before: page;
+}
+
+/* 前のページに続けて組む大見出し（コースで許したとき、学生が「前に詰める」を押したもの：Chapter.joined。依頼者の選択 2026-12-10）。上をあける */
+h1.chapter.joined:not(:first-child) {
+  break-before: auto;
+  margin-top: ${CHAPTER_JOIN_GAP_LINES * LINE_PITCH_PT}pt;
 }
 
 h2.subheading {

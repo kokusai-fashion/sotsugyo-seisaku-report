@@ -70,6 +70,26 @@ export interface BodyRenderOptions {
    * 依頼者の選択 2026-11-04 案3）。目次の載せ方は layout/document.ts の tocHtml
    */
   allChapters?: Chapter[]
+  /** コースで、学生が大見出しを前のページに詰めてよい（Chapter.joined を効かせる：config の usesChapterJoin。依頼者の選択 2026-12-10） */
+  joinChapters?: boolean
+}
+
+/** 組む章の index 番目（組む章の中の位置）を、前の章のページに続けて組むか（コースで許し、学生が前に詰めた。最初の章は、いつも新しいページから） */
+export function chapterJoined(chapters: Chapter[], index: number, options: Pick<BodyRenderOptions, 'joinChapters'>): boolean {
+  return options.joinChapters === true && index > 0 && chapters[index]?.joined === true
+}
+
+/**
+ * 章を、ページの続きでまとめる（新しいページから始まる章ごとに、後ろの前に詰めた章を合わせる）。章の位置の並びの並び。
+ * 分けて組むとき（document.ts の buildReportParts）、まとまりごとに1つの部分にする
+ */
+export function chapterRuns(chapters: Chapter[], options: Pick<BodyRenderOptions, 'joinChapters'>): number[][] {
+  const runs: number[][] = []
+  chapters.forEach((_, i) => {
+    if (runs.length && chapterJoined(chapters, i, options)) runs[runs.length - 1].push(i)
+    else runs.push([i])
+  })
+  return runs
 }
 
 /**
@@ -308,7 +328,8 @@ function lastBlockHtml(html: string): string {
   return html.replace(/^<div class="(data-table|figure-group)/, '<div class="$1 chapter-last')
 }
 
-function renderChapter(chapter: Chapter, index: number, numbers: Map<string, number>, tableIds: Set<string>, options: BodyRenderOptions): string {
+/** joined：前の章のページに続けて組む。nextJoined：次の章が、この章のページに続く（章の最後の改ページも、改ページする） */
+function renderChapter(chapter: Chapter, index: number, numbers: Map<string, number>, tableIds: Set<string>, options: BodyRenderOptions, joined: boolean, nextJoined: boolean): string {
   const labels = headingLabels(chapter.blocks)
   // 章の中身の最後のブロック（後ろの改ページは数えない）
   let last = chapter.blocks.length - 1
@@ -319,8 +340,9 @@ function renderChapter(chapter: Chapter, index: number, numbers: Map<string, num
         ? // 小見出し（（1））は、中見出しと同じ h2 に印（minor）を付ける（見出しのあとの改ページの決まりなどは、中見出しと同じに効かせる）
           `<h2 class="subheading${block.level === 3 ? ' minor' : ''}">${labeledHtml(labels.get(block.id) ?? '', block.title, block.id)}</h2>`
         : // 章のいちばん最後の改ページ：次の章（または本文の終わり）はもう次のページから始まるので、改ページはしない（印だけ出す）。
-          // 前は改ページが2つ重なって、何も書けない空のページができていた（先生の試し 2026-10-21）
-          block.type === 'pageBreak' && i === chapter.blocks.length - 1
+          // 前は改ページが2つ重なって、何も書けない空のページができていた（先生の試し 2026-10-21）。
+          // 次の章を前に詰めたときは、次の章はこのページに続くので、改ページする（印のとおりに、次の章は次のページから）
+          block.type === 'pageBreak' && i === chapter.blocks.length - 1 && !nextJoined
           ? `<div class="page-break end" data-block-id="${escapeHtml(block.id)}"></div>`
           : i === last
             ? lastBlockHtml(renderBlock(block, numbers, tableIds, options))
@@ -329,7 +351,7 @@ function renderChapter(chapter: Chapter, index: number, numbers: Map<string, num
     .join('\n')
   // 章の終わりの目印（高さなし）：組版エンジンは、次のページへ切り替わる直前（次の章の前・本文の終わり）の要素が入りきらないとき、
   // 次のページへ送らずにページからはみ出させることがある。目印を置き、図や表がその「直前の要素」にならないようにする
-  return `<h1 class="chapter" id="${chapterAnchor(chapter.id)}">${labeledHtml(chapterLabel(chapterNumberIndex(chapter, index, options)), chapter.title, chapter.id)}</h1>\n${blocks}\n<div class="flow-end"></div>`
+  return `<h1 class="chapter${joined ? ' joined' : ''}" id="${chapterAnchor(chapter.id)}">${labeledHtml(chapterLabel(chapterNumberIndex(chapter, index, options)), chapter.title, chapter.id)}</h1>\n${blocks}\n<div class="flow-end"></div>`
 }
 
 /** 目次からページ番号を参照するための、大見出しの id */
@@ -346,7 +368,7 @@ export function bodyContentHtml(chapters: Chapter[], options: BodyRenderOptions)
 export function chapterHtmls(chapters: Chapter[], options: BodyRenderOptions): string[] {
   const numbers = numberFiguresAndTables(chapters)
   const tableIds = new Set(chapters.flatMap((c) => c.blocks).filter((b) => b.type === 'table').map((b) => b.id))
-  return chapters.map((c, i) => renderChapter(c, i, numbers, tableIds, options))
+  return chapters.map((c, i) => renderChapter(c, i, numbers, tableIds, options, chapterJoined(chapters, i, options), chapterJoined(chapters, i + 1, options)))
 }
 
 /**

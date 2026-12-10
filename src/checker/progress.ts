@@ -1,4 +1,4 @@
-import type { YearConfig } from '../config'
+import { usesChapterJoin, type YearConfig } from '../config'
 import type { LayoutInfo } from '../layout/measure'
 import { photoCount } from '../model/photos'
 import type { ParagraphBlock, Report } from '../model/types'
@@ -148,7 +148,7 @@ export function progressRows(findings: ReportFinding[], ctx: ProgressContext, pe
 
   // 本文のページ（足りないときは、本文の最後のページへ）
   // 本文の「参考文献」などの大見出しの章のページは数えない（countedBodyPages）
-  const bodyPages = layout ? countedBodyPages(report, layout) : 0
+  const bodyPages = layout ? countedBodyPages(report, layout, usesChapterJoin(config, report.basicInfo.courseId)) : 0
   const min = config.body.minPages
   const lastBody: ProgressTarget = { kind: 'area', area: 'body', last: true }
   if (pending) rows.push({ id: 'bodyPages', label: '本文のページ', state: 'pending', value: '確かめています…', target: lastBody })

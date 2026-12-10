@@ -3,7 +3,7 @@ import { currentConfig, type Course, type YearConfig } from '../config'
 import { DEV_TRIAL_SAMPLE } from '../trial/devSample'
 import { FEEDBACK_NOTIFY, type AdminServer, type AdminState, type Assignment, type CheckField, type CheckStudent, type CheckView, type FeedbackItem, type HistoryRow, type Member, type PdfFolder, type StudentEntry, type YearRow } from './server'
 import { effectiveGroups, roundCell, splitGroups, surnameOf } from './checkView'
-import { applyFrames, applyNotices, applyPermissions, applySheetSettings, applySubtitles, applyTemplates, changedMessage, checkConfig, cleanWords, deletedMessage, folderIdFromLink, removedMemberMessage } from './serverRules'
+import { applyFrames, applyJoins, applyNotices, applyPermissions, applySheetSettings, applySubtitles, applyTemplates, changedMessage, checkConfig, cleanWords, deletedMessage, folderIdFromLink, removedMemberMessage } from './serverRules'
 import { byKana, comparerFor, movedFlags } from './studentOrder'
 
 /**
@@ -437,6 +437,7 @@ export function createMockServer(): AdminServer {
         if (edits.sheets && typeof edits.sheets === 'object' && Object.keys(edits.sheets).length) done.push(`所属と点検表の並びを保存（${applySheetSettings(config, edits.sheets).join('・')}）`)
         if (edits.subtitles && typeof edits.subtitles === 'object' && Object.keys(edits.subtitles).length) done.push(`サブタイトルを使うかを保存（${applySubtitles(config, edits.subtitles).join('・')}）`)
         if (edits.frames && typeof edits.frames === 'object' && Object.keys(edits.frames).length) done.push(`図の枠を保存（${applyFrames(config, edits.frames).join('・')}）`)
+        if (edits.joins && typeof edits.joins === 'object' && Object.keys(edits.joins).length) done.push(`大見出しを詰めるを保存（${applyJoins(config, edits.joins).join('・')}）`)
         return done.join('・') || '保存（変更なし）'
       })
     },

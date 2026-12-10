@@ -1,7 +1,7 @@
-import { findCourse, usesFigureFrame, type YearConfig } from '../config'
+import { findCourse, usesChapterJoin, usesFigureFrame, type YearConfig } from '../config'
 import type { Chapter, Reference, Report } from '../model/types'
 import { photoGrid, shownPhotos } from '../model/photos'
-import { bodyContentHtml, chapterHtmls, chapterLabel, chapterNumberIndex, chapterSentinelHtml, escapeHtml, headingLabels, type BodyRenderOptions } from './bodyHtml'
+import { bodyContentHtml, chapterHtmls, chapterLabel, chapterNumberIndex, chapterRuns, chapterSentinelHtml, escapeHtml, headingLabels, type BodyRenderOptions } from './bodyHtml'
 import { documentCss } from './documentCss'
 import { marginsOf, textWidthMm } from './pageGeometry'
 
@@ -442,10 +442,15 @@ function bodyClass(report: Report, config: YearConfig): string {
   return usesFigureFrame(config, report.basicInfo.courseId) ? 'body frames' : 'body'
 }
 
+/** 本文を組むときの決まりに、コースの設定（大見出しを前に詰めてよいか）を足す */
+function withCourse(report: Report, config: YearConfig, options: DocumentRenderOptions): DocumentRenderOptions {
+  return { ...options, joinChapters: usesChapterJoin(config, report.basicInfo.courseId) }
+}
+
 /** 本文から後ろ（本文・引用参考文献・作品写真）。ページ番号は本文の1ページ目を「1」とし、引用参考文献まで続ける */
 function mainHtml(report: Report, config: YearConfig, options: DocumentRenderOptions): string {
   return `<section class="${bodyClass(report, config)}">
-${bodyContentHtml(report.body, options)}
+${bodyContentHtml(report.body, withCourse(report, config, options))}
 </section>
 ${referencesHtml(report)}
 ${photosHtml(report, options)}`
@@ -467,8 +472,9 @@ ${mainHtml(report, config, options)}`,
  * 分けて組むと、変わった部分だけを組み直せる（段落を書いたときはその章だけ、目次のページ番号が変わったときは目次だけ、
  * 表紙のサブタイトルの大きさを直すときは表紙だけ）。
  * - chapters：章ごとの文書（最後の章を除く）。章の終わりには「次の章の始まり」の代わりを置き、本文全体を組んだときと同じく、
- *   章の終わりの直後を改ページにする（chapterSentinelHtml）。ページ番号は、組んだあとで本文から通しの番号に直す（reportRenderer.ts）
- * - tail：最後の章・引用参考文献・作品写真（分けない。本文の最後のページの図を次のページへ送るとき、次が何のページかで送り方が変わるため）。
+ *   章の終わりの直後を改ページにする（chapterSentinelHtml）。ページ番号は、組んだあとで本文から通しの番号に直す（reportRenderer.ts）。
+ *   前のページに詰めた章（Chapter.joined）は、前の章と同じ文書に続けて入れる（chapterRuns）
+ * - tail：最後の章（と、その前に詰めた章）・引用参考文献・作品写真（分けない。本文の最後のページの図を次のページへ送るとき、次が何のページかで送り方が変わるため）。
  *   splitChapters が false のときは、本文全体と引用参考文献・作品写真（chapters は空）
  */
 export interface ReportParts {
@@ -481,17 +487,24 @@ export interface ReportParts {
 
 /** 報告書を部分ごとの HTML 文書にする（それぞれ、buildReportDocument の同じ部分と同じ中身・同じ CSS） */
 export function buildReportParts(report: Report, config: YearConfig, options: DocumentRenderOptions, splitChapters = true): ReportParts {
-  const chapters = chapterHtmls(report.body, options)
-  const split = splitChapters && chapters.length > 1
+  const body = withCourse(report, config, options)
+  const chapters = chapterHtmls(report.body, body)
+  // 新しいページから始まる章ごとのまとまり（前に詰めた章は、前の章と同じまとまり）
+  const runs = chapterRuns(report.body, body)
+  const split = splitChapters && runs.length > 1
   const section = (inner: string) => `<section class="${bodyClass(report, config)}">\n${inner}\n</section>`
+  const runHtml = (run: number[]) => run.map((i) => chapters[i]).join('\n')
   return {
     cover: documentHtml(config, coverHtml(report, config, options)),
     abstract: documentHtml(config, abstractHtml(report, config, options.abstractGate)),
     toc: documentHtml(config, tocHtml(report, options.tocPageNumbers ?? {}, options.allChapters)),
     chapters: split
-      ? chapters.slice(0, -1).map((html, i) => documentHtml(config, section(`${html}\n${chapterSentinelHtml(report.body[i + 1], chapterNumberIndex(report.body[i + 1], i + 1, options))}`)))
+      ? runs.slice(0, -1).map((run, r) => {
+          const next = runs[r + 1][0]
+          return documentHtml(config, section(`${runHtml(run)}\n${chapterSentinelHtml(report.body[next], chapterNumberIndex(report.body[next], next, options))}`))
+        })
       : [],
-    tail: split ? documentHtml(config, `${section(chapters[chapters.length - 1])}\n${referencesHtml(report)}\n${photosHtml(report, options)}`) : documentHtml(config, mainHtml(report, config, options)),
+    tail: split ? documentHtml(config, `${section(runHtml(runs[runs.length - 1]))}\n${referencesHtml(report)}\n${photosHtml(report, options)}`) : documentHtml(config, mainHtml(report, config, options)),
   }
 }
 

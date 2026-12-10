@@ -276,6 +276,7 @@ export function validateConfig(config: YearConfig, options: ValidateOptions = {}
       (course.blankRowsOk !== undefined && typeof course.blankRowsOk !== 'boolean') ||
       (course.noSubtitle !== undefined && typeof course.noSubtitle !== 'boolean') ||
       (course.figureFrame !== undefined && typeof course.figureFrame !== 'boolean') ||
+      (course.joinChapters !== undefined && typeof course.joinChapters !== 'boolean') ||
       (course.checkById !== undefined && typeof course.checkById !== 'boolean') ||
       (course.checkOneColumn !== undefined && typeof course.checkOneColumn !== 'boolean') ||
       (course.checkSplit !== undefined && !(Number.isInteger(course.checkSplit) && course.checkSplit >= 2 && course.checkSplit <= 6)) ||

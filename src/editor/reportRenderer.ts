@@ -703,7 +703,9 @@ function markSentinel(part: PartView): void {
 function chaptersFit(parts: PartView[]): boolean {
   return parts.slice(FRONT_PARTS, -1).every((part) => {
     const pages = [...part.element.querySelectorAll<HTMLElement>('[data-vivliostyle-page-container]')]
-    const end = pages.findIndex((p) => p.querySelector('.flow-end'))
+    // 部分の最後の章の終わり（前に詰めた章があれば、部分に章が2つ以上ある。目印は章ごとにあるので、いちばん後ろのもの）
+    let end = pages.length - 1
+    while (end >= 0 && !pages[end].querySelector('.flow-end')) end--
     const sentinel = pages[end + 1]
     return end >= 0 && pages.length === end + 2 && sentinel?.hasAttribute(SENTINEL_PAGE_ATTR) && !sentinel.querySelector('[data-block-id], figure, .figure-group, .data-table, p, h2, li')
   })

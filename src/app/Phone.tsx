@@ -442,6 +442,7 @@ function DirectBar({ editor, snap, guiding, issue }: { editor: ReportEditor; sna
   const [shapeSheet, setShapeSheet] = useState(false)
   // 「＋追加」：本文の段落・見出しを書いているとき。押すと、道具の上に大見出し・中見出し・改ページ（ほかの欄に移ったら閉じる）
   const addable = paragraph || snap.editingKind === 'subheading' || snap.editingKind === 'chapter'
+  const chapterJoined = snap.editingKind === 'chapter' && snap.report.body.find((c) => c.id === id)?.joined === true
   const [addFor, setAddFor] = useState<string | null>(null)
   const addOpen = addable && !!id && addFor === id
   const setAddOpen = (open: boolean) => setAddFor(open ? id : null)
@@ -532,6 +533,13 @@ function DirectBar({ editor, snap, guiding, issue }: { editor: ReportEditor; sna
             <button onMouseDown={keepFocus} onClick={addThen(() => editor.addPageBreak())} aria-label="改ページ">
               {Icon.pageBreak}
               <span>改ページ</span>
+            </button>
+          )}
+          {/* 大見出し：前のページに詰める ⇄ 次のページから始める（コースで許したときだけ。2番目からの大見出し。依頼者の選択 2026-12-10 mockups/v140） */}
+          {snap.editingKind === 'chapter' && id && editor.canJoinChapter(id) && (
+            <button onMouseDown={keepFocus} onClick={addThen(() => editor.setChapterJoined(id, !chapterJoined))}>
+              {chapterJoined ? Icon.pageBreak : Icon.moveUp}
+              <span>{chapterJoined ? '次のページへ' : '前に詰める'}</span>
             </button>
           )}
           {removable && id && (

@@ -689,6 +689,15 @@ describe('countedBodyPages（本文の「参考文献」の大見出しの章の
     expect(countedBodyPages(middle, layout({ bodyPages: 7, tocPageNumbers: { k0: 1, k1: 5, k2: 7 } }))).toBe(5)
   })
 
+  it('前のページに詰めた参考文献の章（コースで許したとき）は、始まりのページ（前の章の本文もある）を数える', () => {
+    const r = chapters(['企画・立案', '制作過程', 'まとめ', '参考文献'])
+    r.body[3] = { ...r.body[3], joined: true }
+    const l = layout({ bodyPages: 6, tocPageNumbers: { k0: 1, k1: 3, k2: 5, k3: 6 } })
+    // コースで許していなければ、詰めた印があっても新しいページから（今までどおり始まりのページから除く）
+    expect(countedBodyPages(r, l)).toBe(5)
+    expect(countedBodyPages(r, l, true)).toBe(6)
+  })
+
   it('参考文献の章がなければ、組んだ本文のページ数のまま', () => {
     const r = chapters(['企画・立案', '制作過程', 'まとめ'])
     expect(countedBodyPages(r, layout({ bodyPages: 6, tocPageNumbers: { k0: 1, k1: 3, k2: 5 } }))).toBe(6)

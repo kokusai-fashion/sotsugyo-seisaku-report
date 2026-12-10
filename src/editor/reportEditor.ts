@@ -1,4 +1,4 @@
-import { findCourse, subtitleInputOnly, usesFigureFrame, type YearConfig } from '../config'
+import { findCourse, subtitleInputOnly, usesChapterJoin, usesFigureFrame, type YearConfig } from '../config'
 import { abstractCapacity, checkReportDetailed, type ReportFinding } from '../checker/reportChecks'
 import { FIELD_IDS, REFERENCES_ANCHOR, TOC_TEXT, type AbstractGate } from '../layout/document'
 import type { LayoutInfo, PageKind } from '../layout/measure'
@@ -4775,6 +4775,25 @@ export class ReportEditor {
         ),
       })),
     }))
+  }
+
+  /**
+   * この大見出しを、前のページに詰められるか（コースで許していて、最初の大見出しではない）。
+   * 詰めた大見出しは、前の大見出しのページに続けて組む（Chapter.joined。届いた声 1210-001 から。依頼者の選択 2026-12-10）
+   */
+  canJoinChapter(chapterId: string): boolean {
+    const index = this.report.body.findIndex((c) => c.id === chapterId)
+    return index > 0 && usesChapterJoin(this.config, this.report.basicInfo.courseId)
+  }
+
+  /** 大見出しを前のページに詰める（on）・新しいページから始める（off）。その大見出しを書いていたら、組み直したあとも書き続ける（紙面は見出しの移ったページへ） */
+  setChapterJoined(chapterId: string, on: boolean): void {
+    const caret = this.overlay.blockId === chapterId ? this.overlay.caret : null
+    this.update((r) => ({
+      ...r,
+      body: r.body.map((c) => (c.id !== chapterId ? c : on ? { ...c, joined: true } : (({ joined: _, ...rest }) => rest)(c))),
+    }))
+    if (caret !== null) this.openSoon(chapterId, caret)
   }
 
   /** 作品写真（page ページ目の index 枚目）をトリミングする（null で写真の全体に戻す。mockups/v94 案2） */
