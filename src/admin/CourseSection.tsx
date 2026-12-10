@@ -31,8 +31,8 @@ const NOTICE_EXAMPLE = '例：夏休み明けの初回授業時に、第1回目�
 /** 表の空の行の説明（ひな形で枠を用意し、少なければ空欄の行のままでよいコースのため） */
 /** 図の枠の説明（mockups/v139 の言葉） */
 const FRAME_HINT = '本文の図の写真に、細い線の枠が付きます。学生は、図ごとに枠を外せます（作品写真のページと、表の中の写真には付きません）'
-/** 大見出しを詰めるの説明（mockups/v140 の言葉） */
-const JOIN_HINT = '大見出しは新しいページから始まります。入れると、学生が大見出しごとに、前のページに続けて書けます（空いたところを詰めて、ページを減らせます）'
+/** 大見出しを詰めるの説明（mockups/v140 の言葉を、はじめから詰める形に合わせて直した：依頼者 2026-12-10） */
+const JOIN_HINT = '入れると、大見出し（Ⅱ．から）を、前の章のすぐ後に上を2行あけて続けます（空いたところを詰めて、ページを減らせます）。学生は、大見出しごとに「次のページへ」で新しいページから始められます'
 const BLANK_ROWS_HINT = '空のままの表の行を、セルフチェックで「空いている所」に数えません（ひな形で表の枠を用意するときに）'
 /**
  * 先生の許可の説明（mockups/v103 の言葉。点検表の列の名前だけ、今の点検表に合わせて「抄録許可」にした：
@@ -336,7 +336,7 @@ function CourseItem({
           <Row label="大見出しを詰める" htmlFor={`c-${course.id}-join`} hint={JOIN_HINT} changed={changed('joinChapters')} icon={AdminIcon.joinUp} tone="t-subtitle">
             <label className="toggle-label" data-on="使う" data-off="使わない">
               <input id={`c-${course.id}-join`} type="checkbox" role="switch" checked={course.joinChapters === true} onChange={(e) => onChange({ ...course, joinChapters: e.target.checked || undefined })} />
-              学生が前のページに詰めてよい
+              大見出しを前のページに続ける
             </label>
           </Row>
           {/* 先生の許可（コースごと。管理者もそのコースの先生も切り替えられる：依頼者の選択 2026-11-04。mockups/v103 ①） */}

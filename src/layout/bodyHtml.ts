@@ -70,13 +70,18 @@ export interface BodyRenderOptions {
    * 依頼者の選択 2026-11-04 案3）。目次の載せ方は layout/document.ts の tocHtml
    */
   allChapters?: Chapter[]
-  /** コースで、学生が大見出しを前のページに詰めてよい（Chapter.joined を効かせる：config の usesChapterJoin。依頼者の選択 2026-12-10） */
+  /** コースで、大見出しを前のページに続けて組む（学生が「次のページへ」を押した大見出し〔Chapter.joined: false〕は除く：config の usesChapterJoin。依頼者 2026-12-10） */
   joinChapters?: boolean
 }
 
-/** 組む章の index 番目（組む章の中の位置）を、前の章のページに続けて組むか（コースで許し、学生が前に詰めた。最初の章は、いつも新しいページから） */
+/**
+ * 組む章の index 番目（組む章の中の位置）を、前の章のページに続けて組むか（コースで詰めていて、学生が「次のページへ」を押していない。
+ * 最初の章は、いつも新しいページから。前の章の最後に学生が改ページを入れていたら、その改ページのとおり新しいページから）
+ */
 export function chapterJoined(chapters: Chapter[], index: number, options: Pick<BodyRenderOptions, 'joinChapters'>): boolean {
-  return options.joinChapters === true && index > 0 && chapters[index]?.joined === true
+  if (options.joinChapters !== true || index <= 0 || index >= chapters.length || chapters[index].joined === false) return false
+  const before = chapters[index - 1].blocks
+  return before[before.length - 1]?.type !== 'pageBreak'
 }
 
 /**

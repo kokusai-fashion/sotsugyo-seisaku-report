@@ -77,7 +77,7 @@ function migrateBody(chapters: Raw[]): Report['body'] {
     blocks: list(c.blocks)
       .map(migrateBlock)
       .filter((b): b is BodyBlock => b !== null),
-    ...(c.joined === true ? { joined: true } : {}),
+    ...(typeof c.joined === 'boolean' ? { joined: c.joined } : {}),
   }))
 }
 

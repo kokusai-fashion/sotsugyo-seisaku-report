@@ -143,6 +143,7 @@ describe('migrateReport', () => {
   it('大見出しの「前に詰める」の印を残す（true のときだけ。mockups/v140）', () => {
     const chapters = (joined: unknown) => [{ type: 'chapter', id: 'c', title: 'Ⅰ', blocks: [], joined }]
     expect(migrateReport({ formatVersion: 2, body: chapters(true) }).body[0].joined).toBe(true)
+    expect(migrateReport({ formatVersion: 2, body: chapters(false) }).body[0].joined).toBe(false)
     expect(migrateReport({ formatVersion: 2, body: chapters('yes') }).body[0]).not.toHaveProperty('joined')
     expect(migrateReport({ formatVersion: 2, body: chapters(undefined) }).body[0]).not.toHaveProperty('joined')
   })

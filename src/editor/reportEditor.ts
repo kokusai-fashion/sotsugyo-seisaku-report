@@ -1,6 +1,7 @@
 import { findCourse, subtitleInputOnly, usesChapterJoin, usesFigureFrame, type YearConfig } from '../config'
 import { abstractCapacity, checkReportDetailed, type ReportFinding } from '../checker/reportChecks'
 import { FIELD_IDS, REFERENCES_ANCHOR, TOC_TEXT, type AbstractGate } from '../layout/document'
+import { chapterJoined } from '../layout/bodyHtml'
 import type { LayoutInfo, PageKind } from '../layout/measure'
 import type { FigureGrow } from '../layout/figureGrow'
 import { captionWithoutNumber } from '../model/captionText'
@@ -4778,21 +4779,39 @@ export class ReportEditor {
   }
 
   /**
-   * この大見出しを、前のページに詰められるか（コースで許していて、最初の大見出しではない）。
-   * 詰めた大見出しは、前の大見出しのページに続けて組む（Chapter.joined。届いた声 1210-001 から。依頼者の選択 2026-12-10）
+   * この大見出しの詰め方を学生が選べるか（コースで大見出しを詰めていて、最初の大見出しではない）。
+   * コースで詰めるとき、大見出しは前の大見出しのページに続けて組み、学生は「次のページへ」で新しいページから始められる
+   * （Chapter.joined。届いた声 1210-001 から。依頼者 2026-12-10）
    */
   canJoinChapter(chapterId: string): boolean {
     const index = this.report.body.findIndex((c) => c.id === chapterId)
     return index > 0 && usesChapterJoin(this.config, this.report.basicInfo.courseId)
   }
 
-  /** 大見出しを前のページに詰める（on）・新しいページから始める（off）。その大見出しを書いていたら、組み直したあとも書き続ける（紙面は見出しの移ったページへ） */
+  /** この大見出しを、前のページに続けて組んでいるか（紙面と同じ決まり：layout/bodyHtml.ts の chapterJoined） */
+  chapterIsJoined(chapterId: string): boolean {
+    const index = this.report.body.findIndex((c) => c.id === chapterId)
+    return chapterJoined(this.report.body, index, { joinChapters: usesChapterJoin(this.config, this.report.basicInfo.courseId) })
+  }
+
+  /**
+   * 大見出しを前のページに続ける（on：印を消し、前の章の最後の改ページも消す）・新しいページから始める（off：joined: false）。
+   * その大見出しを書いていたら、組み直したあとも書き続ける（紙面は見出しの移ったページへ）
+   */
   setChapterJoined(chapterId: string, on: boolean): void {
     const caret = this.overlay.blockId === chapterId ? this.overlay.caret : null
-    this.update((r) => ({
-      ...r,
-      body: r.body.map((c) => (c.id !== chapterId ? c : on ? { ...c, joined: true } : (({ joined: _, ...rest }) => rest)(c))),
-    }))
+    this.update((r) => {
+      const index = r.body.findIndex((c) => c.id === chapterId)
+      return {
+        ...r,
+        body: r.body.map((c, i) => {
+          if (i === index) return on ? (({ joined: _, ...rest }) => rest)(c) : { ...c, joined: false }
+          // 前の章の最後の改ページ（あると、新しいページから始まる）
+          if (on && i === index - 1 && c.blocks[c.blocks.length - 1]?.type === 'pageBreak') return { ...c, blocks: c.blocks.slice(0, -1) }
+          return c
+        }),
+      }
+    })
     if (caret !== null) this.openSoon(chapterId, caret)
   }
 

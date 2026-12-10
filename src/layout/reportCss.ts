@@ -91,7 +91,7 @@ h1.chapter:not(:first-child) {
   break-before: page;
 }
 
-/* 前のページに続けて組む大見出し（コースで許したとき、学生が「前に詰める」を押したもの：Chapter.joined。依頼者の選択 2026-12-10）。上をあける */
+/* 前のページに続けて組む大見出し（コースで詰めるとき。学生が「次のページへ」を押したものは除く：Chapter.joined。依頼者 2026-12-10）。上をあける */
 h1.chapter.joined:not(:first-child) {
   break-before: auto;
   margin-top: ${CHAPTER_JOIN_GAP_LINES * LINE_PITCH_PT}pt;

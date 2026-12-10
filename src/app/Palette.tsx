@@ -809,9 +809,9 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
     )
   }
   if (editingKind === 'chapter' || editingKind === 'subheading') {
-    // 大見出し：前のページに詰める ⇄ 次のページから始める（コースで許したときだけ。2番目からの大見出し。届いた声 1210-001 から。依頼者の選択 2026-12-10 mockups/v140）
+    // 大見出し：次のページから始める ⇄ 前のページに詰める（コースで大見出しを詰めるときだけ。2番目からの大見出し。届いた声 1210-001 から。依頼者 2026-12-10 mockups/v140）
     const joinable = editingKind === 'chapter' && !template && editor.canJoinChapter(editingId)
-    const joined = joinable && snap.report.body.find((c) => c.id === editingId)?.joined === true
+    const joined = joinable && editor.chapterIsJoined(editingId)
     return (
       <div className="group ctx">
         <div className="ctx-label">この見出し</div>

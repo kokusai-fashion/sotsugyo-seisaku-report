@@ -247,7 +247,7 @@ function courseValue(course: Course, key: string): string | undefined {
   if (key === 'permission') return permissionText(course)
   if (key === 'noSubtitle') return course.noSubtitle ? '使わない' : '使う'
   if (key === 'figureFrame') return course.figureFrame ? 'つける' : 'つけない'
-  if (key === 'joinChapters') return course.joinChapters ? '詰めてよい' : 'いつも新しいページから'
+  if (key === 'joinChapters') return course.joinChapters ? '前のページに続ける' : '新しいページから'
   if (key === 'checkById') return course.checkById ? '学籍番号順' : '五十音順'
   if (key === 'checkOneColumn') return course.checkOneColumn ? 'いつも縦1列' : '26人からは2列'
   if (key === 'groups') return brief(course.groups ?? [])

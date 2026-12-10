@@ -1,9 +1,11 @@
-// 大見出しを前のページに詰める（届いた声 1210-001 から。依頼者の選択 2026-12-10 mockups/v140：コースで許して、学生が大見出しごとに選ぶ。
-// 上は2行あける：プロデューサー・ジャーナリストコースの先生の選択）。これだけを流すときは node scripts/e2e/run.mjs chapterJoin1210
-// - 学生（パソコン）：許したコースで大見出し（2番目から）を書いていると、左の道具の「この見出し」に「前に詰める」。押すと前のページに続き（上は2行）、
-//   本文のページが1つ減り、道具は「次のページへ」（押すと戻る）。最初の大見出しには出ない
-// - 許していないコース：道具は出ず、詰めた印のある大見出しも新しいページから
-// - 学生（スマホ）：大見出しを書いているときの下の道具に「前に詰める」
+// 大見出しを前のページに詰める（届いた声 1210-001 から。依頼者 2026-12-10 mockups/v140：コースのスイッチで、大見出しを前の章のすぐ後に続ける。
+// 上は2行あける。はじめは学生が「前に詰める」を押した章だけだったが、プロデューサー・ジャーナリストコースの先生の希望で、はじめから詰める形にした）。
+// これだけを流すときは node scripts/e2e/run.mjs chapterJoin1210
+// - 学生（パソコン）：詰めるコースでは、大見出し（2番目から）ははじめから前のページに続く（上は2行）。書いていると、左の道具の「この見出し」に
+//   「次のページへ」。押すと新しいページから始まり、道具は「前に詰める」（押すと戻る）。最初の大見出しには出ない。
+//   前の章の最後に改ページがあれば新しいページから。「前に詰める」で、その改ページも消して続ける
+// - 詰めないコース：道具は出ず、印のある大見出しも新しいページから
+// - 学生（スマホ）：大見出しを書いているときの下の道具に「次のページへ」
 // - 管理ページ：コースの「大見出しを詰める」のスイッチ。管理者も先生も切り替えて保存できる
 import { mkdirSync, readFileSync } from 'node:fs'
 import { withEdge } from '../poc/edge.mjs'
@@ -29,7 +31,7 @@ const TIPS_DONE = () => {
   } catch {}
 }
 
-/** 学生のツールを開き、見本の原稿にする。allow：1つ目のコースで大見出しを詰めてよい */
+/** 学生のツールを開き、見本の原稿にする。allow：1つ目のコースで大見出しを詰める */
 async function openStudent(browser, { allow, phone = false }) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
@@ -139,40 +141,61 @@ async function save(page) {
 const savedJoin = (page) => page.evaluate((id) => JSON.parse(localStorage.getItem('sotsugyo-admin-mock')).years[0].config.courses.find((c) => c.id === id).joinChapters ?? null, FILM)
 
 await withEdge(async (browser) => {
-  // ---- 学生（パソコン）：詰めてよいコース ----
+  // ---- 学生（パソコン）：詰めるコース ----
   {
     const { context, page, ready } = await openStudent(browser, { allow: true })
     const before = await paperState(page)
-    check('はじめは、Ⅲ（2番目からの大見出し）も新しいページから（Ⅱの最後のページの次）', before.joined === null && !before.joinedClass && before.c3Page === before.c2Last + 1, JSON.stringify(before))
+    check('はじめから、Ⅲ（2番目からの大見出し）は前のページ（Ⅱの終わりと同じページ）に続く', before.joined === null && before.joinedClass && before.c3Page === before.c2Last, JSON.stringify(before))
+    check('詰めた大見出しの上は2行あく（本文の1行の高さの2倍）', before.gap === 2, String(before.gap))
 
     await openHeading(page, ready, 'c1')
     const first = await headingTools(page)
-    check('最初の大見出し（Ⅰ）を書いているときは「前に詰める」が出ない', first.startsWith('この見出し') && !first.includes('前に'), first)
+    check('最初の大見出し（Ⅰ）を書いているときは「次のページへ」「前に詰める」が出ない', first.startsWith('この見出し') && !first.includes('前に') && !first.includes('次のページ'), first)
 
     await openHeading(page, ready, 'c3')
     const tools = await headingTools(page)
-    check('Ⅲを書いていると、左の道具の「この見出し」に「前に詰める」（「削除」の前）', tools === 'この見出し|前に詰める|削除', tools)
-    await page.screenshot({ path: `${OUT}/1-pc-before.png` })
-    await clickTool(page, '前に詰める')
-    await wait(400)
-    await ready()
-    await wait(600)
-    const joined = await paperState(page)
-    check(
-      '「前に詰める」を押すと、Ⅲは前のページ（Ⅱの終わりと同じページ）に続き、本文のページが1つ減る',
-      joined.joined === true && joined.joinedClass && joined.c3Page === joined.c2Last && joined.bodyPages === before.bodyPages - 1,
-      JSON.stringify(joined),
-    )
-    check('詰めた大見出しの上は2行あく（本文の1行の高さの2倍）', joined.gap === 2, String(joined.gap))
-    const after = await headingTools(page)
-    check('押したあとも書いたまま（紙面はⅢのページへ）、道具は「次のページへ」', joined.editing === 'c3' && after === 'この見出し|次のページへ|削除', `${joined.editing} / ${after}`)
-    await page.screenshot({ path: `${OUT}/2-pc-joined.png` })
+    check('Ⅲを書いていると、左の道具の「この見出し」に「次のページへ」（「削除」の前）', tools === 'この見出し|次のページへ|削除', tools)
+    await page.screenshot({ path: `${OUT}/1-pc-joined.png` })
     await clickTool(page, '次のページへ')
     await wait(400)
     await ready()
     await wait(600)
+    const apart = await paperState(page)
+    check(
+      '「次のページへ」を押すと、Ⅲは新しいページ（Ⅱの最後のページの次）から始まり、本文のページが増える',
+      apart.joined === false && !apart.joinedClass && apart.c3Page === apart.c2Last + 1 && apart.bodyPages > before.bodyPages,
+      JSON.stringify(apart),
+    )
+    const after = await headingTools(page)
+    check('押したあとも書いたまま（紙面はⅢのページへ）、道具は「前に詰める」', apart.editing === 'c3' && after === 'この見出し|前に詰める|削除', `${apart.editing} / ${after}`)
+    await page.screenshot({ path: `${OUT}/2-pc-apart.png` })
+    await clickTool(page, '前に詰める')
+    await wait(400)
+    await ready()
+    await wait(600)
     const back = await paperState(page)
-    check('「次のページへ」で戻る（印が消え、新しいページから・ページ数も元どおり）', back.joined === null && !back.joinedClass && back.c3Page === back.c2Last + 1 && back.bodyPages === before.bodyPages, JSON.stringify(back))
+    check('「前に詰める」で戻る（印が消え、前のページに続く・ページ数も元どおり）', back.joined === null && back.joinedClass && back.c3Page === back.c2Last && back.bodyPages === before.bodyPages, JSON.stringify(back))
+
+    // Ⅱの最後に改ページがあると、Ⅲは新しいページから（改ページを重ねない）。「前に詰める」で、その改ページも消して続ける
+    await page.evaluate(() => window.__editor.finishEditing())
+    await ready()
+    await page.evaluate(() => window.__editor.update((r) => ({ ...r, body: r.body.map((c, i) => (i === 1 ? { ...c, blocks: [...c.blocks, { type: 'pageBreak', id: 'e2e-break' }] } : c)) })))
+    await wait(400)
+    await ready()
+    await wait(400)
+    const broken = await page.evaluate(() => window.__editor.pageOfBlock('c3') === window.__editor.pageOfBlock('e2e-break') + 1)
+    const withBreak = await paperState(page)
+    check('Ⅱの最後に改ページがあると、Ⅲは新しいページから（白いページはできない）', broken && !withBreak.joinedClass && withBreak.c3Page === withBreak.c2Last + 1 && withBreak.bodyPages === apart.bodyPages, JSON.stringify(withBreak))
+    await openHeading(page, ready, 'c3')
+    const breakTools = await headingTools(page)
+    check('そのときの道具は「前に詰める」', breakTools === 'この見出し|前に詰める|削除', breakTools)
+    await clickTool(page, '前に詰める')
+    await wait(400)
+    await ready()
+    await wait(600)
+    const rejoined = await paperState(page)
+    const breakGone = await page.evaluate(() => !window.__editor.getSnapshot().report.body[1].blocks.some((b) => b.id === 'e2e-break'))
+    check('「前に詰める」で、Ⅱの最後の改ページが消え、Ⅲは前のページに続く', breakGone && rejoined.joinedClass && rejoined.c3Page === rejoined.c2Last && rejoined.bodyPages === before.bodyPages, JSON.stringify(rejoined))
 
     // 段落を書いているときは出ない
     await page.evaluate(() => window.__editor.finishEditing())
@@ -184,42 +207,43 @@ await withEdge(async (browser) => {
     await page.waitForFunction((id) => window.__editor.getSnapshot().editingId === id, { timeout: 20000 }, para)
     await wait(400)
     const paraTools = await page.evaluate(() => [...document.querySelectorAll('.palette .group.ctx .tb')].map((b) => b.textContent.trim()).join('|'))
-    check('段落を書いているときは「前に詰める」が出ない', !paraTools.includes('前に'), paraTools)
+    check('段落を書いているときは「次のページへ」「前に詰める」が出ない', !paraTools.includes('前に') && !paraTools.includes('次のページ'), paraTools)
     await context.close()
   }
 
-  // ---- 学生（パソコン）：許していないコース（今までどおり） ----
+  // ---- 学生（パソコン）：詰めないコース（今までどおり） ----
   {
     const { context, page, ready } = await openStudent(browser, { allow: false })
     const before = await paperState(page)
+    check('詰めないコース：大見出しは新しいページから', !before.joinedClass && before.c3Page === before.c2Last + 1, JSON.stringify(before))
     await openHeading(page, ready, 'c3')
     const tools = await headingTools(page)
-    check('許していないコース：大見出しを書いていても「前に詰める」が出ない', tools === 'この見出し|削除', tools)
-    // 詰めた印のある原稿（スイッチを切ったコースなど）も、新しいページから
+    check('詰めないコース：大見出しを書いていても「次のページへ」「前に詰める」が出ない', tools === 'この見出し|削除', tools)
+    // 印のある原稿（スイッチを切ったコースなど）も、新しいページから
     await page.evaluate(() => window.__editor.update((r) => ({ ...r, body: r.body.map((c) => (c.id === 'c3' ? { ...c, joined: true } : c)) })))
     await wait(400)
     await ready()
     await wait(400)
     const st = await paperState(page)
-    check('許していないコース：詰めた印があっても、新しいページから（ページ数も同じ）', st.joined === true && !st.joinedClass && st.c3Page === st.c2Last + 1 && st.bodyPages === before.bodyPages, JSON.stringify(st))
+    check('詰めないコース：印があっても、新しいページから（ページ数も同じ）', st.joined === true && !st.joinedClass && st.c3Page === st.c2Last + 1 && st.bodyPages === before.bodyPages, JSON.stringify(st))
     await context.close()
   }
 
-  // ---- 学生（スマホ）：大見出しを書いているときの下の道具に「前に詰める」 ----
+  // ---- 学生（スマホ）：大見出しを書いているときの下の道具に「次のページへ」 ----
   {
     const { context, page, ready } = await openStudent(browser, { allow: true, phone: true })
     await openHeading(page, ready, 'c3')
     const bar = () => page.evaluate(() => [...document.querySelectorAll('.direct-bar .db-row:not(.db-add) button')].map((b) => b.textContent.trim()).join('|'))
     const tools = await bar()
-    check('スマホ：大見出しを書いていると、下の道具に「前に詰める」（「改ページ」と「削除」の間）', /改ページ\|前に詰める\|削除/.test(tools), tools)
+    check('スマホ：大見出しを書いていると、下の道具に「次のページへ」（「改ページ」と「削除」の間）', /改ページ\|次のページへ\|削除/.test(tools), tools)
     await page.screenshot({ path: `${OUT}/3-phone.png` })
-    await page.evaluate(() => [...document.querySelectorAll('.direct-bar .db-row button')].find((b) => b.textContent.trim() === '前に詰める').click())
+    await page.evaluate(() => [...document.querySelectorAll('.direct-bar .db-row button')].find((b) => b.textContent.trim() === '次のページへ').click())
     await wait(400)
     await ready()
     await wait(600)
     const st = await paperState(page)
     const after = await bar()
-    check('スマホ：押すと前のページに続き、道具は「次のページへ」', st.joined === true && st.c3Page === st.c2Last && after.includes('次のページへ'), `${JSON.stringify(st)} / ${after}`)
+    check('スマホ：押すと新しいページから始まり、道具は「前に詰める」', st.joined === false && st.c3Page === st.c2Last + 1 && after.includes('前に詰める'), `${JSON.stringify(st)} / ${after}`)
     await context.close()
   }
 
@@ -229,8 +253,8 @@ await withEdge(async (browser) => {
     const { context, page } = await openAdmin(browser, teacher)
     let row = await joinRow(page)
     check(
-      `${who}：「コースで選べること」の「図の枠」の下に「大見出しを詰める」のスイッチ「学生が前のページに詰めてよい」（はじめは使わない）と説明`,
-      row.group === 'コースで選べること' && row.label === '学生が前のページに詰めてよい' && row.on === false && row.hint.includes('前のページに続けて書けます') && row.labels.indexOf('大見出しを詰める') === row.labels.indexOf('図の枠') + 1,
+      `${who}：「コースで選べること」の「図の枠」の下に「大見出しを詰める」のスイッチ「大見出しを前のページに続ける」（はじめは使わない）と説明`,
+      row.group === 'コースで選べること' && row.label === '大見出しを前のページに続ける' && row.on === false && row.hint.includes('「次のページへ」') && row.labels.indexOf('大見出しを詰める') === row.labels.indexOf('図の枠') + 1,
       JSON.stringify(row),
     )
     await page.evaluate((id) => document.querySelector(`#c-${id}-join`).click(), FILM)
@@ -239,7 +263,7 @@ await withEdge(async (browser) => {
     check(`${who}：入れると「変更あり」、帯に「大見出しを詰める」`, row.on === true && row.changed && row.bar.includes('大見出しを詰める'), JSON.stringify(row))
     await page.screenshot({ path: `${OUT}/${teacher ? 5 : 4}-${teacher ? 'teacher' : 'admin'}-on.png` })
     await save(page)
-    check(`${who}：保存すると、試験用サーバーに「詰めてよい」が残る`, (await savedJoin(page)) === true)
+    check(`${who}：保存すると、試験用サーバーに「前のページに続ける」が残る`, (await savedJoin(page)) === true)
     await page.evaluate((id) => document.querySelector(`#c-${id}-join`).click(), FILM)
     await wait(200)
     await save(page)

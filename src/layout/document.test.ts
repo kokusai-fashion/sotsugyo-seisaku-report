@@ -146,31 +146,36 @@ describe('大見出しを前のページに詰める（コースの設定。学�
     report.body = [
       { id: 'c1', title: '企画', blocks: [p('p1')], joined: true },
       { id: 'c2', title: '制作', blocks: [p('p2')] },
-      { id: 'c3', title: 'まとめ', blocks: [p('p3')], joined: true },
-      { id: 'c4', title: '参考文献', blocks: [p('p4')] },
+      { id: 'c3', title: 'まとめ', blocks: [p('p3'), { type: 'pageBreak', id: 'b3' }] },
+      { id: 'c4', title: '考察', blocks: [p('p4')] },
+      { id: 'c5', title: '参考文献', blocks: [p('p5')], joined: false },
     ]
     return { config, report }
   }
 
-  it('許したコース：2番目からの詰めた大見出しに joined（最初の大見出しには付かない）。分けて組むときは、詰めた章を前の章と1つにまとめる', () => {
+  it('詰めるコース：2番目からの大見出しに joined。「次のページへ」の章・前の章の最後に改ページがある章・最初の章は新しいページから。分けて組むときは、詰めた章を前の章と1つにまとめる', () => {
     const { config, report } = withChapters(true)
     const whole = buildReportDocument(report, config, options)
-    expect(whole).toContain('<h1 class="chapter joined"')
-    expect(whole.match(/<h1 class="chapter joined"/g)).toHaveLength(1)
+    expect(whole.match(/<h1 class="chapter joined"/g)).toHaveLength(2)
+    expect(whole).toMatch(/<h1 class="chapter joined"[^>]*><span[^]*?data-block-id="c2"/)
+    expect(whole).toMatch(/<h1 class="chapter joined"[^>]*><span[^]*?data-block-id="c3"/)
+    // まとめの最後の改ページは、次の章が新しいページから始まるので、印だけ（改ページを重ねない）
+    expect(whole).toContain('<div class="page-break end" data-block-id="b3">')
     const parts = buildReportParts(report, config, options)
-    // 企画 ｜ 制作＋まとめ ｜ 参考文献（最後は tail）
+    // 企画＋制作＋まとめ ｜ 考察 ｜ 参考文献（最後は tail）
     expect(parts.chapters).toHaveLength(2)
-    expect(parts.chapters[1]).toContain('data-block-id="c3"')
+    expect(parts.chapters[0]).toContain('data-block-id="c3"')
+    expect(parts.chapters[1]).toContain('data-block-id="c4"')
     expect(parts.chapters[1]).toContain('<h1 class="chapter" data-sentinel=""')
-    expect(parts.tail).toContain('data-block-id="c4"')
+    expect(parts.tail).toContain('data-block-id="c5"')
     expect(reportCss()).toContain('h1.chapter.joined:not(:first-child)')
   })
 
-  it('許していないコース：詰めた印があっても、今までどおり大見出しごとに新しいページ', () => {
+  it('詰めないコース：今までどおり大見出しごとに新しいページ', () => {
     const { config, report } = withChapters(false)
     const whole = buildReportDocument(report, config, options)
     expect(whole).not.toContain('chapter joined')
-    expect(buildReportParts(report, config, options).chapters).toHaveLength(3)
+    expect(buildReportParts(report, config, options).chapters).toHaveLength(4)
   })
 })
 
