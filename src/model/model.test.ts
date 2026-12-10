@@ -140,6 +140,14 @@ describe('migrateReport', () => {
     expect(figureOf(migrateReport({ formatVersion: 2, body: figures(undefined) }))).not.toHaveProperty('noFrame')
   })
 
+  it('図の「小さく」の印を残す（true のときだけ。mockups/v141）', () => {
+    const figures = (small: unknown) => [{ type: 'chapter', id: 'c', title: 'Ⅰ', blocks: [{ type: 'figureRow', id: 'g', figures: [{ id: 'f', imageId: 'i', caption: '仮縫い', small }] }] }]
+    const figureOf = (r: ReturnType<typeof migrateReport>) => (r.body[0].blocks[0] as unknown as { figures: Record<string, unknown>[] }).figures[0]
+    expect(figureOf(migrateReport({ formatVersion: 2, body: figures(true) })).small).toBe(true)
+    expect(figureOf(migrateReport({ formatVersion: 2, body: figures(0.75) }))).not.toHaveProperty('small')
+    expect(figureOf(migrateReport({ formatVersion: 2, body: figures(undefined) }))).not.toHaveProperty('small')
+  })
+
   it('大見出しの「前に詰める」の印を残す（true のときだけ。mockups/v140）', () => {
     const chapters = (joined: unknown) => [{ type: 'chapter', id: 'c', title: 'Ⅰ', blocks: [], joined }]
     expect(migrateReport({ formatVersion: 2, body: chapters(true) }).body[0].joined).toBe(true)

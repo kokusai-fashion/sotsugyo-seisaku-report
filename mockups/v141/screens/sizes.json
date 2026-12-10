@@ -1,0 +1,36 @@
+{
+  "count": 19,
+  "now": {
+    "figPage": 7,
+    "p7Page": 6,
+    "same": false,
+    "p7Bottom": 193.62608150640776,
+    "figTop": 24.870921179394255,
+    "figH": 79.99953637262757
+  },
+  "small": {
+    "figPage": 6,
+    "p7Page": 6,
+    "same": true,
+    "p7Bottom": 193.62608150640776,
+    "figTop": 200.11666439253472,
+    "figH": 59.9986198535421
+  },
+  "smaller": {
+    "figPage": 6,
+    "p7Page": 6,
+    "same": true,
+    "p7Bottom": 193.62608150640776,
+    "figTop": 200.11666439253472,
+    "figH": 49.99815895014295
+  },
+  "fit": {
+    "figPage": 6,
+    "p7Page": 6,
+    "same": true,
+    "p7Bottom": 193.62608150640776,
+    "figTop": 200.11666439253472,
+    "figH": 61.19751355719717,
+    "scale": 0.9
+  }
+}

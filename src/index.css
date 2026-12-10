@@ -1297,6 +1297,10 @@ body.resizing .page-viewport { pointer-events: none; }
 .app.phone .sel-bar .fig-photo-menu { position: absolute; z-index: 2; left: -10px; bottom: calc(100% + 12px); display: flex; gap: 6px; padding: 5px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--float-shadow); }
 .app.phone .sel-bar .fig-photo-menu .tb { flex-direction: row; gap: 4px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
 .app.phone .sel-bar .fig-photo-menu .tb svg { width: 18px; height: 18px; }
+/* 4つのとき（図に枠をつけるコースの「小さく」「枠を外す」）：2つずつ2段に（1列では、狭いスマホで画面の右へはみ出した。mockups/v141） */
+.app.phone .sel-bar .fig-photo-menu:has(> .tb:nth-child(4)) { display: grid; grid-template-columns: auto auto; width: max-content; }
+.app.phone .sel-bar .fig-photo-menu:has(> .tb:nth-child(4)) .tb { justify-content: flex-start; }
+.app.phone .sel-bar .fig-photo-menu .tb svg { flex: none; }
 @media (max-width: 389px) { .app.phone .sel-bar .group.ctx:has(.tb-pair) .ctx-label { display: none; } }
 /* 表の道具の名前は、前と同じく2字ずつで折り返す（「行を／足す」。幅が広がって「行を足／す」にならないように） */
 .app.phone .sel-bar .group.ctx:has(.shape-btn) .tb:not(.shape-btn) { max-width: 50px; }

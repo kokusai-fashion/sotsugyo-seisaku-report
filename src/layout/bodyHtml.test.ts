@@ -170,3 +170,22 @@ describe('横に並べる図の大きさ（rowSizes）', () => {
     expect(Math.abs(a.widthMm * a.heightMm - b.widthMm * b.heightMm) / (a.widthMm * a.heightMm)).toBeLessThan(0.02)
   })
 })
+
+describe('図を小さくする（Figure.small。依頼者の選択 2026-12-10 mockups/v141 案1）', () => {
+  const portrait = { imageSrc: (id: string) => `img/${id}`, figureSize: () => ({ widthMm: 60, heightMm: 80 }) }
+  const one = (small?: true): Chapter[] => [{ id: 'c', title: '制作', blocks: [{ type: 'figureRow', id: 'g', figures: [{ id: 'f', imageId: 'i', caption: '仮縫い', ...(small ? { small } : {}) }] }] }]
+  const sizesIn = (html: string) => [...html.matchAll(/<img src="img\/[^"]*" style="width:([\d.]+)mm;height:([\d.]+)mm"/g)].map((m) => [Number(m[1]), Number(m[2])])
+
+  it('小さくした図は、長い辺 8cm → 6cm（75%）。印がなければ今までどおり', () => {
+    expect(sizesIn(buildBodyDocument(one(), portrait))).toEqual([[60, 80]])
+    expect(sizesIn(buildBodyDocument(one(true), portrait))).toEqual([[45, 60]])
+  })
+
+  it('横に並べた図は、どちらかに印があれば、2枚とも同じ倍率で小さくする（並びのつり合いはそのまま）', () => {
+    const pair = (small: boolean): Chapter[] => [
+      { id: 'c', title: '制作', blocks: [{ type: 'figureRow', id: 'g', figures: [{ id: 'f1', imageId: 'i1', caption: '前' }, { id: 'f2', imageId: 'i2', caption: '後ろ', ...(small ? { small: true as const } : {}) }] }] },
+    ]
+    expect(sizesIn(buildBodyDocument(pair(false), portrait))).toEqual([[54, 72], [54, 72]])
+    expect(sizesIn(buildBodyDocument(pair(true), portrait))).toEqual([[40.5, 54], [40.5, 54]])
+  })
+})

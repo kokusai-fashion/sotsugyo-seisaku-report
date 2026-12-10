@@ -4,7 +4,8 @@ import type { EditorSnapshot, ReportEditor } from '../editor/reportEditor'
 import { ZOOM_STEPS } from '../editor/pageStage'
 import { figurePairing, figurePlacement, findEditable, findParagraph, numbering, type FigureMoveBlock } from '../editor/reportOps'
 import { subheadingTitle } from '../model/headingText'
-import type { TableBlock } from '../model/types'
+import type { FigureRowBlock, TableBlock } from '../model/types'
+import { isSmallFigureRow } from '../layout/bodyHtml'
 import { PHOTO_ARRANGEMENTS, photoGrid, photoPageName } from '../model/photos'
 import { COPIED_MS, ON_MAC, SELECTION_TEXTS, shortcut } from '../editor/selectionBar'
 import { Icon } from './icons'
@@ -389,7 +390,20 @@ interface FrameTool {
   onToggle: (on: boolean) => void
 }
 
-function FigurePhotoMenu({ onReplace, makeTarget, frame }: { onReplace: () => void; makeTarget: (() => TrimTarget | null) | null; frame?: FrameTool | null }) {
+/** 図の大きさの道具（写真を入れた図だけ）：on は、この図のまとまりを小さくしてあるか。onToggle(on) で、小さくする・元の大きさに戻す */
+interface SmallTool {
+  on: boolean
+  onToggle: (on: boolean) => void
+}
+
+/** 図の大きさの道具の名前と説明（小さくしてあれば「元の大きさ」。横に並べた図は、まとめて変わる：mockups/v141 案1） */
+const smallLabel = (small: SmallTool) => (small.on ? '元の大きさ' : '小さく')
+const smallTitle = (small: SmallTool, pair: boolean) =>
+  small.on
+    ? `${pair ? '並んだ図を、まとめて' : 'この図を、'}元の大きさに戻す`
+    : `${pair ? '並んだ図を、まとめて' : 'この図を'}小さくする（長い辺 8cm → 6cm。ページの下に入りきらずに次のページへ回るとき、そのページに収まりやすくなります）`
+
+function FigurePhotoMenu({ onReplace, makeTarget, frame, small }: { onReplace: () => void; makeTarget: (() => TrimTarget | null) | null; frame?: FrameTool | null; small?: SmallTool | null }) {
   const [open, setOpen] = useState(false)
   const [target, setTarget] = useState<TrimTarget | null>(null)
   return (
@@ -422,6 +436,21 @@ function FigurePhotoMenu({ onReplace, makeTarget, frame }: { onReplace: () => vo
             >
               {Icon.crop}
               <span>トリミング</span>
+            </button>
+          )}
+          {/* 図の大きさ（依頼者の選択 2026-12-10 mockups/v141 案1：「写真」の中に） */}
+          {small && (
+            <button
+              className="tb tb-small"
+              title={smallTitle(small, false)}
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setOpen(false)
+                small.onToggle(!small.on)
+              }}
+            >
+              {small.on ? Icon.unshrink : Icon.shrink}
+              <span>{smallLabel(small)}</span>
             </button>
           )}
           {/* 図の枠（コースの設定で図に枠をつけるときだけ。依頼者の選択 2026-12-09 mockups/v139：「写真」の中に） */}
@@ -623,13 +652,19 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
     }
     // 図の枠（コースの設定で図に枠をつけるときだけ。写真を入れた図だけ。依頼者の選択 2026-12-09 mockups/v139）
     const frame: FrameTool | null = !template && figure?.imageId && editor.figureFrames() ? { off: figure.noFrame === true, onToggle: (on) => editor.setFigureFrame(figureId, on) } : null
+    // 図の大きさ（写真を入れた図だけ。並んだ図は、まとめて。依頼者の選択 2026-12-10 mockups/v141 案1）
+    const row = report.body.flatMap((c) => c.blocks).find((b): b is FigureRowBlock => b.type === 'figureRow' && b.figures.some((f) => f.id === figureId))
+    const small: SmallTool | null = !template && figure?.imageId && row ? { on: isSmallFigureRow(row), onToggle: (on) => editor.setFigureSmall(figureId, on) } : null
     return (
       <div className="group ctx">
         <div className="ctx-label">この図</div>
         {/* ひな形を作る画面では、写真は選ばない（図は空の枠。写真は学生が入れる）。スマホは「写真」1つにまとめる（mockups/v99 案C） */}
-        {!template && phone && <FigurePhotoMenu key={figureId} onReplace={() => void editor.replaceFigureImage(figureId)} makeTarget={figure?.imageId ? trimTarget : null} frame={frame} />}
+        {!template && phone && <FigurePhotoMenu key={figureId} onReplace={() => void editor.replaceFigureImage(figureId)} makeTarget={figure?.imageId ? trimTarget : null} frame={frame} small={small} />}
         {!template && !phone && <Tool label="差し替え" icon={Icon.replace} title="写真を差し替える" onClick={() => void editor.replaceFigureImage(figureId)} />}
         {!template && !phone && figure?.imageId && <TrimTool title="この図の写真の、紙面に出す範囲を決める（形も選べます：元の形・縦長・正方形・横長・自由）" makeTarget={trimTarget} />}
+        {!phone && small && (
+          <Tool label={smallLabel(small)} className="tb-small" icon={small.on ? Icon.unshrink : Icon.shrink} title={smallTitle(small, (row?.figures.length ?? 0) > 1)} onClick={() => small.onToggle(!small.on)} />
+        )}
         {!phone && frame && (
           <Tool
             label={frame.off ? '枠をつける' : '枠を外す'}

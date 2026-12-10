@@ -1,6 +1,6 @@
 import { untouchedStarter } from '../model/starter'
 import { colWidthsOf, equalColumnWidths } from '../model/table'
-import type { BodyBlock, Chapter, Figure, TableBlock, TableCell } from '../model/types'
+import type { BodyBlock, Chapter, Figure, FigureRowBlock, TableBlock, TableCell } from '../model/types'
 import { textWidthMm } from './pageGeometry'
 import { FONT_SIZE_PT, letterSpacingPt, reportCss } from './reportCss'
 import { equalRows, fitsLabel, ptText, type TableFits } from './tableFit'
@@ -128,6 +128,16 @@ export const FIGURES_PER_ROW = 2
 /** 横に並べるときの図の間のすき間・1枚の幅の上限（本文の幅は、いまの余白から：layout/pageGeometry.ts） */
 const FIGURE_GAP_MM = 8
 const PAIR_MAX_MM = 72
+/**
+ * 学生が「小さく」した図のまとまり（Figure.small）の倍率（1枚の図の長い辺 8cm → 6cm）。ページの下に入りきらずに次のページへ回る図を、
+ * そのページに収めるため。それでも少し入らないときは、figureGrow.ts の仕組みで、もう少し縮めて入れる（依頼者の選択 2026-12-10 mockups/v141 案1）
+ */
+export const SMALL_FIGURE_SCALE = 0.75
+
+/** 図のまとまりを小さくしているか（まとまりの図のどれかに Figure.small が付いている） */
+export function isSmallFigureRow(block: Pick<FigureRowBlock, 'figures'>): boolean {
+  return block.figures.some((f) => f.small === true)
+}
 
 /** 横長と縦長が混ざった並びか（正方形に近いものは、どちらにも数えない） */
 function mixedShapes(ratios: number[]): boolean {
@@ -182,6 +192,8 @@ function renderBlock(block: BodyBlock, numbers: Map<string, number>, tableIds: S
       const rows: Figure[][] = []
       for (let i = 0; i < block.figures.length; i += FIGURES_PER_ROW) rows.push(block.figures.slice(i, i + FIGURES_PER_ROW))
       let previousHeight = Infinity
+      // 学生が「小さく」したまとまり：段ごとの大きさを決めたあとで、すべての図を同じ倍率で小さくする（並んだ図のつり合いは、そのまま）
+      const small = isSmallFigureRow(block) ? SMALL_FIGURE_SCALE : 1
       const rowHtml = rows.map((row) => {
         let sizes = rowSizes(row.map((f) => figureBoxSize(f, options)))
         // 2＋1 のように最後の段が1枚のときは、上の段より大きくならないよう高さをそろえる
@@ -190,6 +202,7 @@ function renderBlock(block: BodyBlock, numbers: Map<string, number>, tableIds: S
           sizes = [{ widthMm: Math.round(sizes[0].widthMm * k * 10) / 10, heightMm: previousHeight }]
         }
         previousHeight = Math.min(...sizes.map((s) => s.heightMm))
+        if (small !== 1) sizes = sizes.map((s) => ({ widthMm: Math.round(s.widthMm * small * 10) / 10, heightMm: Math.round(s.heightMm * small * 10) / 10 }))
         // 改ページ・章の終わりの直前の図：まとまりの図をすべて同じ倍率で大きくする（figureGrow.ts）
         const grow = options.figureGrow?.[block.id]?.scale
         if (grow) sizes = sizes.map((s) => ({ widthMm: Math.round(s.widthMm * grow * 10) / 10, heightMm: Math.round(s.heightMm * grow * 10) / 10 }))

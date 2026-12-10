@@ -1,4 +1,5 @@
 import type { Chapter } from '../model/types'
+import { isSmallFigureRow } from './bodyHtml'
 import { measureFloatLayout, type Placed } from './figureFloat'
 import { contentBottomMm, textWidthMm } from './pageGeometry'
 import { linePitchPt } from './reportCss'
@@ -85,6 +86,9 @@ export function decideFigureGrowth(layout: GrowLayout, chapters: Chapter[], defe
       // まだ写真を入れていない枠（ひな形の図の枠）のあるまとまりは、大きくしない（空の枠が大きく出ると、その大きさ・形の図を入れるものと
       // 思われる：依頼者の判断 2026-11-05。写真を入れたら、今までどおり大きくする）
       if (block.figures.some((f) => !f.imageId)) return
+      // 学生が「小さく」したまとまりは、大きくしない（押しても大きさが変わらないように見える。少し入らないときに小さくするのは、上のとおり。
+      // 依頼者の選択 2026-12-10 mockups/v141 案1）
+      if (isSmallFigureRow(block)) return
       const after = chapter.blocks[index + 1]
       if (after ? after.type !== 'pageBreak' && !blankTail(chapter.blocks, index + 1, nextJoined) : nextJoined) return
       const was = grow[block.id]

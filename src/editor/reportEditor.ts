@@ -4778,6 +4778,11 @@ export class ReportEditor {
     }))
   }
 
+  /** この図のまとまりを小さくする・元の大きさに戻す（横に並べた図は、まとめて。依頼者の選択 2026-12-10 mockups/v141 案1） */
+  setFigureSmall(figureId: string, on: boolean): void {
+    this.update((r) => ops.setFigureRowSmall(r, figureId, on))
+  }
+
   /**
    * この大見出しの詰め方を学生が選べるか（コースで大見出しを詰めていて、最初の大見出しではない）。
    * コースで詰めるとき、大見出しは前の大見出しのページに続けて組み、学生は「次のページへ」で新しいページから始められる

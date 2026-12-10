@@ -201,7 +201,7 @@ await withEdge(async (browser) => {
       await page.evaluate(() => [...document.querySelectorAll('.sel-bar .fig-photo-menu .tb')].find((b) => b.textContent.includes('トリミング')).click())
       await page.waitForSelector('.trim-modal', { timeout: 10000 }).catch(() => {})
       const dialog = await page.evaluate(() => ({ open: !!document.querySelector('.trim-modal'), menu: !!document.querySelector('.sel-bar .fig-photo-menu') }))
-      check('スマホ：図の「写真」を押すと、上に「差し替え」「トリミング」が画面の中に出て、「トリミング」で窓が開く（帯の段は閉じる）', paired[0] === '写真' && !paired.includes('差し替え') && menu.names.join() === '差し替え,トリミング' && menu.inside && dialog.open && !dialog.menu, JSON.stringify({ first: paired[0], menu, dialog }))
+      check('スマホ：図の「写真」を押すと、上に「差し替え」「トリミング」「小さく」（mockups/v141）が画面の中に出て、「トリミング」で窓が開く（帯の段は閉じる）', paired[0] === '写真' && !paired.includes('差し替え') && menu.names.join() === '差し替え,トリミング,小さく' && menu.inside && dialog.open && !dialog.menu, JSON.stringify({ first: paired[0], menu, dialog }))
       await page.evaluate(() => [...document.querySelectorAll('.trim-modal button')].find((b) => b.textContent.includes('やめる'))?.click())
       await wait(400)
     }

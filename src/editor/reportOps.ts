@@ -1300,6 +1300,22 @@ export function joinFigureRow(report: Report, figureId: string): Report {
 }
 
 /**
+ * 図（figureId）のまとまりを小さくする・元の大きさに戻す（Figure.small を、まとまりの図すべてに付ける・外す。横に並べた図は、まとめて変わる。
+ * 依頼者の選択 2026-12-10 mockups/v141 案1）
+ */
+export function setFigureRowSmall(report: Report, figureId: string, on: boolean): Report {
+  const body = report.body.map((chapter) => ({
+    ...chapter,
+    blocks: chapter.blocks.map((b) =>
+      b.type === 'figureRow' && b.figures.some((f) => f.id === figureId)
+        ? { ...b, figures: b.figures.map((f) => (on ? { ...f, small: true as const } : (({ small: _, ...rest }) => rest)(f))) }
+        : b,
+    ),
+  }))
+  return { ...report, body }
+}
+
+/**
  * 図を消す。本文のその図への参照は、文末などの「（図n）」なら一緒に消す。
  * 文の中で使っている参照（「図1に示す」など）は「図?」の文字にして残す（消すと「〜をに示す」と文が崩れるため。チェックで指摘される）
  */

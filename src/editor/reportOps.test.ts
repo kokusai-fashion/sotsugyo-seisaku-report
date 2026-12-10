@@ -885,6 +885,16 @@ describe('図の置き場所（「中見出しの終わりへ」「段落の下�
     expect(ops.figurePairing(report([row('ra', 'fa', 'fx'), row('rb', 'fb')]), 'fb').join).toBeNull()
   })
 
+  it('小さく：図のまとまりの図すべてに印を付け、元の大きさで外す。ほかのまとまりは変えない（mockups/v141 案1）', () => {
+    const smalls = (r: Report) => r.body[0].blocks.flatMap((b) => (b.type === 'figureRow' ? [b.figures.map((f) => `${f.id}:${f.small === true}`).join('+')] : []))
+    const r0 = report([p('p1', 'fa'), row('r1', 'fa', 'fb'), p('p2'), row('r2', 'fc'), p('p3')])
+    const on = ops.setFigureRowSmall(r0, 'fb', true)
+    expect(smalls(on)).toEqual(['fa:true+fb:true', 'fc:false'])
+    const off = ops.setFigureRowSmall(on, 'fa', false)
+    expect(smalls(off)).toEqual(['fa:false+fb:false', 'fc:false'])
+    expect(off.body[0].blocks.flatMap((b) => (b.type === 'figureRow' ? b.figures : []))).not.toContainEqual(expect.objectContaining({ small: expect.anything() }))
+  })
+
   it('「上へ」「下へ」は、中見出しの境を越えない（中見出しの中だけ。依頼者の選択 2026-10-24）', () => {
     const r0 = report([{ type: 'subheading', id: 's1', title: 'a' }, p('p1', 'f1'), row('r1', 'f1'), p('p2'), { type: 'subheading', id: 's2', title: 'b' }, p('p3')])
     const r1 = ops.moveFigureRow(r0, 'f1', 'down')

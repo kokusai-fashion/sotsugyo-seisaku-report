@@ -198,7 +198,7 @@ await withEdge(async (browser) => {
       const names = [...document.querySelectorAll('.palette .group.ctx .tb')].map((b) => b.textContent.trim())
       return { names, frame: document.querySelector('.palette .tb-frame')?.textContent.trim() ?? null }
     })
-    check('図を選ぶと、左の道具の「トリミング」のすぐ下に「枠を外す」', tools.frame === '枠を外す' && tools.names.indexOf('枠を外す') === tools.names.indexOf('トリミング') + 1, JSON.stringify(tools.names))
+    check('図を選ぶと、左の道具の「トリミング」「小さく」の下に「枠を外す」（「小さく」：mockups/v141）', tools.frame === '枠を外す' && tools.names.indexOf('枠を外す') === tools.names.indexOf('トリミング') + 2 && tools.names.indexOf('小さく') === tools.names.indexOf('トリミング') + 1, JSON.stringify(tools.names))
     await page.screenshot({ path: `${OUT}/2-pc-tool.png` })
     await page.evaluate(() => document.querySelector('.palette .tb-frame').click())
     await wait(400)
@@ -255,7 +255,7 @@ await withEdge(async (browser) => {
     await page.evaluate(() => document.querySelector('.fig-photo > .tb').click())
     await wait(400)
     const menu = await page.evaluate(() => [...document.querySelectorAll('.fig-photo-menu .tb')].map((b) => b.textContent.trim()))
-    check('スマホ：図の道具の「写真」を押すと、「差し替え」「トリミング」「枠を外す」', JSON.stringify(menu) === JSON.stringify(['差し替え', 'トリミング', '枠を外す']), JSON.stringify(menu))
+    check('スマホ：図の道具の「写真」を押すと、「差し替え」「トリミング」「小さく」「枠を外す」', JSON.stringify(menu) === JSON.stringify(['差し替え', 'トリミング', '小さく', '枠を外す']), JSON.stringify(menu))
     await page.screenshot({ path: `${OUT}/5-phone-menu.png` })
     await page.evaluate(() => document.querySelector('.fig-photo-menu .tb-frame').click())
     await wait(400)
