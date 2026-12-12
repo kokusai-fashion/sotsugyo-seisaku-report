@@ -4,6 +4,8 @@
 //   Google の返事・端末（LINE などアプリの中の画面で開いていれば、そう書く）・ブラウザの名前・開いてから押すまでの秒数。アドレスは入れない
 // - 部品を読み込む前に押したときは、窓を開かずに「数秒待って、もう一度」と知らせる（読み込みを待ってから窓を開くと、ブラウザが窓を止めて
 //   「ポップアップを止めています」と出ていた：エラーの記録 2026-12-07）。部品を読み込めなければ、5秒おいて読み込み直す
+// - 部品はページを開いてすぐ読み始め（public/gis-start.js）、準備ができるまで、ボタンは「準備しています…」で押せない。読み込めないまま30秒たてば押せて、
+//   押すと「つながりを確かめて」と知らせる（開いて1〜4秒で押すと「数秒待って」になっていた：エラーの記録 2026-12-07〜11）
 // - 偽物の Google（fakeGoogle.mjs）で、ログインの窓が閉じられたことにして確かめる。本物の Google には一切つながない
 import { readFileSync } from 'node:fs'
 import { withEdge } from '../poc/edge.mjs'
@@ -45,7 +47,7 @@ await withEdge(async (browser) => {
   await page.setViewport(PHONE)
   await routeGoogle(page, drive, CONFIG)
   await page.goto(APP, { waitUntil: 'networkidle0', timeout: 90000 })
-  await page.waitForSelector('.login-over .login-btn')
+  await page.waitForSelector('.login-over .login-btn:not(:disabled)')
   await page.waitForFunction(() => window.__editor?.getSnapshot()?.layout, { timeout: 90000 })
 
   // ログインの窓が閉じられた
@@ -94,7 +96,7 @@ await withEdge(async (browser) => {
   check('ログインできたときは、記録は増えず、ツールに入れる', entered && drive.apiPosts.filter((p) => p.action === 'errorLog').length === 3)
   await context.close()
 
-  // 部品の読み込みが遅い：読み込み終わる前に押すと、窓は開かずに待ってもらう。読み込み終わってから押せば、そのままログインできる
+  // 部品の読み込みが遅い：読み込み終わるまで、ボタンは「準備しています…」で押せない。読み込み終われば押せて、そのままログインできる
   {
     const slow = fakeDrive('00zz904@bunka-wu.ac.jp')
     slow.gisDelay = 10000
@@ -111,17 +113,23 @@ await withEdge(async (browser) => {
     await routeGoogle(p2, slow, CONFIG)
     await p2.goto(APP, { waitUntil: 'domcontentloaded', timeout: 90000 })
     await p2.waitForSelector('.login-over .login-btn', { timeout: 90000 })
-    const early = await p2.evaluate(() => !window.google)
-    await p2.click('.login-over .login-btn')
-    await p2.waitForSelector('.login-over .login-err', { timeout: 15000 })
-    const shown2 = await p2.$eval('.login-over .login-err', (el) => ({ text: el.textContent ?? '', hint: !!el.querySelector('small') }))
-    check('読み込みが遅い：終わる前に押すと、窓は開かずに「数秒待って、もう一度」と知らせる', early && shown2.text === 'ログインの準備をしています。数秒待ってから、もう一度押してください' && !shown2.hint && !(await p2.evaluate(() => window.__logins ?? 0)), JSON.stringify({ early, ...shown2 }))
-    await p2.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/loginNotReady.png` : 'loginNotReady.png' }).catch(() => {})
-    check('読み込みが遅い：読み込みは1回だけ（押しても、もう1つ読み込み始めない）', slow.gisLoads === 1, `${slow.gisLoads}回`)
-    const loaded = await until(() => p2.evaluate(() => !!window.google?.accounts?.oauth2), 20000)
+    const button = () => p2.$eval('.login-over .login-btn', (el) => ({ text: el.textContent ?? '', disabled: el.disabled, spin: !!el.querySelector('.busy-spin'), google: !!window.google }))
+    const preparing = await button()
+    check('読み込みが遅い：準備ができるまで、ボタンは回る印と「準備しています…」で押せない', !preparing.google && preparing.text === '準備しています…' && preparing.disabled && preparing.spin, JSON.stringify(preparing))
+    await p2.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/loginPreparing.png` : 'loginPreparing.png' }).catch(() => {})
+    // 押しても何も起きない（窓も知らせも出ない）
+    await p2.click('.login-over .login-btn').catch(() => {})
+    await wait(300)
+    check('読み込みが遅い：準備している間に押しても、窓も「数秒待って」の知らせも出ない', !(await p2.$('.login-over .login-err')) && !(await p2.evaluate(() => window.__logins ?? 0)))
+    // 部品は、ページを開いてすぐ読み始めたもの（public/gis-start.js）だけ
+    const scripts = await p2.evaluate(() => [...document.querySelectorAll('script[src^="https://accounts.google.com/gsi/client"]')].map((el) => el.dataset.early ?? ''))
+    check('部品は、ページを開いてすぐ読み始め、プログラムはそれを待つ（読み込みは1回だけ）', slow.gisLoads === 1 && scripts.join() === '1', JSON.stringify({ loads: slow.gisLoads, scripts }))
+    const enabled = await until(async () => !(await button()).disabled, 20000)
+    const after = await button()
+    check('読み込みが遅い：読み込み終わると、ボタンが「大学のアカウントでログイン」に戻って押せる', enabled && after.google && after.text === '大学のアカウントでログイン' && !after.spin, JSON.stringify(after))
     await p2.click('.login-over .login-btn')
     const entered2 = await until(() => p2.evaluate(() => !document.querySelector('.login-over')), 60000)
-    check('読み込みが遅い：読み込み終わってから押せば、そのままログインできる', loaded && entered2 && (await p2.evaluate(() => window.__logins)) === 1)
+    check('読み込みが遅い：読み込み終わってから押せば、そのままログインできる（つまずきの記録は届かない）', entered2 && (await p2.evaluate(() => window.__logins)) === 1 && !slow.apiPosts.some((p) => p.action === 'errorLog'))
     await ctx.close()
   }
 
@@ -147,6 +155,34 @@ await withEdge(async (browser) => {
     await p3.click('.login-over .login-btn')
     const entered3 = await until(() => p3.evaluate(() => !document.querySelector('.login-over')), 60000)
     check('読み込めなかった：読み込み直したあとに押せば、そのままログインできる（つまずきの記録は届かない）', entered3 && !flaky.apiPosts.some((p) => p.action === 'errorLog'))
+    await ctx.close()
+  }
+
+  // ずっと読み込めない（つながらない・止められている）：ボタンは読み始めてから30秒で押せるようになり、押すと、つながりを確かめるよう知らせる
+  {
+    const blocked = fakeDrive('00zz906@bunka-wu.ac.jp')
+    blocked.gisFail = 100
+    const ctx = await browser.createBrowserContext()
+    const p4 = await ctx.newPage()
+    p4.on('pageerror', (e) => console.log('pageerror(loginLog blocked):', e.message))
+    await p4.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('sotsugyo-seisaku-report-tour', 'done')
+        localStorage.setItem('sotsugyo-seisaku-report-zoom-tip', 'done')
+      } catch {}
+    })
+    await p4.setViewport(PHONE)
+    await routeGoogle(p4, blocked, CONFIG)
+    const opened = Date.now()
+    await p4.goto(APP, { waitUntil: 'domcontentloaded', timeout: 90000 })
+    await p4.waitForSelector('.login-over .login-btn:disabled', { timeout: 90000 })
+    const enabled = await until(() => p4.evaluate(() => !document.querySelector('.login-over .login-btn')?.disabled), 45000)
+    const seconds = (Date.now() - opened) / 1000
+    check('ずっと読み込めない：ボタンは、読み始めてから30秒ほどで押せるようになる（ずっと「準備しています…」のままにしない）', enabled && seconds >= 29 && seconds < 40, `${seconds.toFixed(1)}秒`)
+    await p4.click('.login-over .login-btn')
+    await p4.waitForSelector('.login-over .login-err', { timeout: 15000 })
+    const shown4 = await p4.$eval('.login-over .login-err', (el) => ({ text: el.textContent ?? '', hint: !!el.querySelector('small') }))
+    check('ずっと読み込めない：押すと、つながりを確かめて読み込み直すよう知らせる（「ポップアップを許可」の一言は出さない）', shown4.text.includes('インターネットにつながっているかを確かめて') && !shown4.hint, JSON.stringify(shown4))
     await ctx.close()
   }
 })

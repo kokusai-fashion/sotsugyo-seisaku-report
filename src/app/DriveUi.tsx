@@ -107,6 +107,7 @@ export function LoginGate({
   reportName,
   fiscalYear,
   previousEmail,
+  ready,
   onLogin,
   onLoginOther,
 }: {
@@ -114,6 +115,8 @@ export function LoginGate({
   reportName: string
   fiscalYear: number
   previousEmail: string | null
+  /** Google のログインの部品の準備ができたか。できるまでボタンは「準備しています…」で押せない（エラーの記録 2026-12-07〜11） */
+  ready: boolean
   onLogin: () => void
   onLoginOther: () => void
 }) {
@@ -137,12 +140,15 @@ export function LoginGate({
     </p>
   )
   const signing = gate.kind === 'signing'
-  const busy = !online || signing
+  // 準備している（部品を読み込んでいる）間も、押したボタンと同じに、回る印と「準備しています…」（つながっていないときは、上の知らせだけ）
+  const preparing = online && !signing && !ready
+  const busy = !online || signing || preparing
+  const waitText = signing ? 'ログインしています…' : preparing ? '準備しています…' : ''
   // ログインしている間は、押したボタンに回る印と「ログインしています…」（Google の窓が開くまで・閉じたあと、少し待つことがある）
   const button = (label: string) => (
     <button className="login-btn" disabled={busy} onClick={onLogin}>
-      {signing ? <Spinner /> : googleMark}
-      {signing ? 'ログインしています…' : label}
+      {waitText ? <Spinner /> : googleMark}
+      {waitText || label}
     </button>
   )
   const masked = previousEmail ? maskEmail(previousEmail) : ''
@@ -152,9 +158,9 @@ export function LoginGate({
         {googleMark}
         <span className="who">
           <b>{masked}</b>
-          <small>{signing ? 'ログインしています…' : 'このアカウントで続ける'}</small>
+          <small>{waitText || 'このアカウントで続ける'}</small>
         </span>
-        {signing ? (
+        {waitText ? (
           <Spinner className="go" />
         ) : (
           <span className="go" aria-hidden="true">
@@ -204,7 +210,7 @@ export function LoginGate({
             )}
             {previous || button(gate.kind === 'error' ? 'もう一度ログインする' : '大学のアカウントでログイン')}
             {touch && inAppNote}
-            <SlowNote busy={signing} className="login-small" />
+            <SlowNote busy={signing || preparing} className="login-small" />
             {previous ? null : online ? note : <p className="login-small">原稿はドライブに保存するため、ログインしてから書きます。</p>}
           </>
         )}
@@ -525,7 +531,7 @@ export function WipeDialog({ lastSaved, busy, onConfirm, onClose }: { lastSaved:
 }
 
 /** 書いている途中で、Google の許可が切れたとき */
-export function ReloginDialog({ busy, error, onLogin, onLater }: { busy: boolean; error: string | null; onLogin: () => void; onLater: () => void }) {
+export function ReloginDialog({ busy, ready, error, onLogin, onLater }: { busy: boolean; ready: boolean; error: string | null; onLogin: () => void; onLater: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useDialogFocus(ref, () => !busy && onLater())
   return (
@@ -542,8 +548,9 @@ export function ReloginDialog({ busy, error, onLogin, onLater }: { busy: boolean
           <button disabled={busy} onClick={onLater}>
             あとで
           </button>
-          <button className="primary" disabled={busy} onClick={onLogin}>
-            <BusyLabel busy={busy} text="ログインしています…">
+          {/* Google のログインの部品の準備ができるまでは「準備しています…」で押せない（LoginGate と同じ） */}
+          <button className="primary" disabled={busy || !ready} onClick={onLogin}>
+            <BusyLabel busy={busy || !ready} text={busy ? 'ログインしています…' : '準備しています…'}>
               ログインし直す
             </BusyLabel>
           </button>

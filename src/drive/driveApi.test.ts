@@ -96,15 +96,22 @@ describe('ログイン（Google の窓）', () => {
 
   // 押したときに部品をまだ読み込めていないと、読み込みを待ってから窓を開いていたため、ブラウザが窓を止めていた（エラーの記録 2026-12-07）
   describe('部品の読み込み', () => {
-    type FakeScript = { src: string; onload?: () => void; onerror?: () => void; remove: () => void }
-    const setup = async () => {
+    type FakeScript = { src: string; onload?: () => void; onerror?: () => void; remove: ReturnType<typeof vi.fn>; addEventListener: (type: string, fn: () => void) => void }
+    const fakeScript = (): FakeScript => {
+      const s: FakeScript = { src: '', remove: vi.fn(), addEventListener: (type, fn) => (type === 'load' ? (s.onload = fn) : (s.onerror = fn)) }
+      return s
+    }
+    const fakeGoogle = (initTokenClient = vi.fn(() => ({ requestAccessToken: () => {} }))) => ({ accounts: { oauth2: { initTokenClient, hasGrantedAllScopes: () => true, revoke: () => {} } } })
+    /** early：ページを開いてすぐ読み始めた部品（public/gis-start.js が window.sotsugyoGis に残すもの） */
+    const setup = async (early?: { state: 'loading' | 'loaded' | 'failed'; since: number }) => {
       vi.resetModules()
       vi.useFakeTimers()
       const scripts: FakeScript[] = []
-      const win: { google?: unknown } = {}
+      const earlyScript = fakeScript()
+      const win: { google?: unknown; sotsugyoGis?: unknown } = early ? { sotsugyoGis: { script: earlyScript, ...early } } : {}
       vi.stubGlobal('window', win)
-      vi.stubGlobal('document', { createElement: () => ({ src: '', async: false, remove: vi.fn() }), head: { append: (s: FakeScript) => scripts.push(s) } })
-      return { api: await import('./driveApi'), scripts, win }
+      vi.stubGlobal('document', { createElement: fakeScript, head: { append: (s: FakeScript) => scripts.push(s) } })
+      return { api: await import('./driveApi'), scripts, win, earlyScript }
     }
     const done = () => {
       vi.useRealTimers()
@@ -156,6 +163,81 @@ describe('ログイン（Google の窓）', () => {
         await vi.advanceTimersByTimeAsync(1)
         await expect(api.signIn('client')).rejects.toMatchObject({ code: 'gis', message: expect.stringContaining('インターネットにつながっているかを確かめて、ページを読み込み直してください') })
         expect(scripts).toHaveLength(8)
+      } finally {
+        done()
+      }
+    })
+
+    // ページを開いてすぐ読み始める（前は画面ができてから読み始めていて、開いて1〜4秒で押すと「数秒待って」になっていた：エラーの記録 2026-12-07〜11）
+    it('ページを開いたときに読み始めた部品があれば、それを待つ（もう1つ読み込み始めない）', async () => {
+      const { api, scripts, win, earlyScript } = await setup({ state: 'loading', since: Date.now() })
+      try {
+        const preloading = api.preloadGis('client')
+        expect(scripts).toHaveLength(0)
+        expect(win.sotsugyoGis).toBeUndefined()
+        const initTokenClient = vi.fn(() => ({ requestAccessToken: () => {} }))
+        win.google = fakeGoogle(initTokenClient)
+        earlyScript.onload!()
+        await preloading
+        expect(initTokenClient).toHaveBeenCalledTimes(1)
+        expect(scripts).toHaveLength(0)
+      } finally {
+        done()
+      }
+    })
+
+    it('ページを開いたときの読み込みが、もう終わっていればすぐ使い、読めなかったものは片づけて、すぐ読み込み直す', async () => {
+      const loadedButEmpty = await setup({ state: 'loaded', since: Date.now() })
+      try {
+        // 読み終えたのに部品がない：読めなかったことにして、5秒おいて読み込み直す
+        const preloading = loadedButEmpty.api.preloadGis('client')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(loadedButEmpty.earlyScript.remove).toHaveBeenCalled()
+        expect(loadedButEmpty.scripts).toHaveLength(0)
+        await vi.advanceTimersByTimeAsync(4999)
+        expect(loadedButEmpty.scripts).toHaveLength(0)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(loadedButEmpty.scripts).toHaveLength(1)
+        loadedButEmpty.win.google = fakeGoogle()
+        loadedButEmpty.scripts[0].onload!()
+        await preloading
+      } finally {
+        done()
+      }
+      const failed = await setup({ state: 'failed', since: Date.now() })
+      try {
+        void failed.api.preloadGis('client')
+        expect(failed.earlyScript.remove).toHaveBeenCalled()
+        expect(failed.scripts).toHaveLength(1)
+      } finally {
+        done()
+      }
+    })
+
+    it('ボタンを押せるようになるのは、部品の準備ができたとき。読み込めなければ、読み始めてから30秒で押せるようにする（押すと、つながりを確かめる案内）', async () => {
+      const quick = await setup({ state: 'loading', since: Date.now() })
+      try {
+        let ready = false
+        void quick.api.whenSignInReady('client').then(() => (ready = true))
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(ready).toBe(false)
+        quick.win.google = fakeGoogle()
+        quick.earlyScript.onload!()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(ready).toBe(true)
+      } finally {
+        done()
+      }
+      // ページを開いて10秒たってから待ち始めても、読み始めた時刻から数える
+      const stuck = await setup({ state: 'loading', since: Date.now() - 10_000 })
+      try {
+        let ready = false
+        void stuck.api.whenSignInReady('client').then(() => (ready = true))
+        await vi.advanceTimersByTimeAsync(19_999)
+        expect(ready).toBe(false)
+        await vi.advanceTimersByTimeAsync(100)
+        expect(ready).toBe(true)
+        await expect(stuck.api.signIn('client')).rejects.toMatchObject({ code: 'gis' })
       } finally {
         done()
       }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { courseGroups, currentConfig, findCourse, needsGroup, usesSubtitle, type YearConfig } from './config'
 import { loadYearConfig, sameConfig, startConfigLoad, type ConfigSource } from './config/remote'
 import { ReportEditor, type EditorSnapshot } from './editor/reportEditor'
-import { DriveError, preloadGis, signInReady } from './drive/driveApi'
+import { DriveError, signInReady, whenSignInReady } from './drive/driveApi'
 import { DriveSync, hasContent, type DriveState, type RemoteCopy, type Resolution } from './drive/driveSync'
 import { studentIdFromEmail } from './model/account'
 import { backupFileName, createBackup, readBackup } from './model/backup'
@@ -310,6 +310,8 @@ export default function App() {
   const [gate, setGate] = useState<GateState | null>(() => (drive ? (drive.restoreToken() ? { kind: 'loading' } : { kind: 'login' }) : null))
   const [driveDialog, setDriveDialog] = useState<DriveDialog>(null)
   const [driveBusy, setDriveBusy] = useState(false)
+  /** ログインのボタンを押せるか（Google のログインの部品の準備ができた。driveApi.ts の whenSignInReady） */
+  const [loginReady, setLoginReady] = useState(() => signInReady())
   /** どちらの原稿で続けるかの窓で、選んだほうを開いている・保存している途中（押したボタンに「開いています…」など） */
   const [conflictBusy, setConflictBusy] = useState<'remote' | 'local' | null>(null)
   /**
@@ -634,8 +636,9 @@ export default function App() {
     started.current = true
     // このタブで開くのが初めてか（書いている途中に読み込み直したのか）を、読み込んですぐ覚えておく（指差し確認を出すかに使う）
     firstOpenInTab()
-    // ログインのボタンを押したとき（パソコンで許可を延ばすときも）に、すぐ Google の窓を開けるよう、部品と窓の準備を先にしておく
-    if (drive) void preloadGis(DRIVE_CLIENT_ID).catch(() => {})
+    // ログインのボタンを押したとき（パソコンで許可を延ばすときも）に、すぐ Google の窓を開けるよう、部品と窓の準備を先にしておく。
+    // 準備ができるまで、ログインのボタンは「準備しています…」で押せない（loginReady。部品はページを開いてすぐ読み始めている：public/gis-start.js）
+    if (drive) void whenSignInReady(DRIVE_CLIENT_ID!).then(() => setLoginReady(true))
     void (async () => {
       try {
         // 設定は窓口から読み始め（返事には1〜数秒かかる）、待つ間に、この端末の原稿を読む。
@@ -1554,6 +1557,7 @@ export default function App() {
           reportName={config.reportName}
           fiscalYear={config.fiscalYear}
           previousEmail={drive?.previousEmail ?? null}
+          ready={loginReady}
           onLogin={() => onGateLogin()}
           onLoginOther={() => onGateLogin(true)}
         />
@@ -1715,6 +1719,7 @@ export default function App() {
       {reloginShown && (
         <ReloginDialog
           busy={driveBusy}
+          ready={loginReady}
           error={reloginError}
           onLogin={onRelogin}
           onLater={() => {

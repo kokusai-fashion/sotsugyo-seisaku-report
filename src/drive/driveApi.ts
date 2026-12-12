@@ -64,27 +64,51 @@ const GIS_GIVE_UP_MS = 30_000
 const GIS_RETRY_MS = 5_000
 const GIS_RETRIES = 6
 
+/** ページを開いてすぐ読み込み始めた部品（public/gis-start.js が残す） */
+interface EarlyGis {
+  script: HTMLScriptElement
+  state: 'loading' | 'loaded' | 'failed'
+  since: number
+}
+
+/** ページを開いたときに読み始めた部品を、1回だけ受け取る（読めなかったものは片づけて、受け取らない） */
+function takeEarlyGis(): EarlyGis | null {
+  const holder = window as unknown as { sotsugyoGis?: EarlyGis }
+  const early = holder.sotsugyoGis
+  if (!early) return null
+  delete holder.sotsugyoGis
+  if (early.state !== 'failed') return early
+  early.script.remove()
+  return null
+}
+
 function loadGis(): Promise<Oauth2> {
   const loaded = gis()
   if (loaded) return Promise.resolve(loaded)
-  gisSince ||= Date.now()
   gisLoading ??= new Promise((resolve, reject) => {
-    const script = document.createElement('script')
-    script.src = 'https://accounts.google.com/gsi/client'
-    script.async = true
+    // ページを開いたときに読み始めていれば、それを待つ（同じ部品を2回読まない）。読み始めた時刻も引き継ぐ
+    const early = takeEarlyGis()
+    gisSince ||= early?.since ?? Date.now()
+    const script = early?.script ?? document.createElement('script')
     // 読み込めなかった：次に呼ばれたら、はじめから読み込み直す
     const failed = (message: string) => {
       gisLoading = null
       script.remove()
       reject(new DriveError('gis', message))
     }
-    script.onload = () => {
+    const done = () => {
       const oauth2 = gis()
       if (!oauth2) return failed('Google のログインの部品を読み込めませんでした')
       gisSince = 0
       resolve(oauth2)
     }
-    script.onerror = () => failed('Google のログインの部品を読み込めませんでした（ネットワークか、ブラウザの設定で止められています）')
+    // 読み終えていた：あとで確かめる（この場で読めなかったことにすると、gisLoading に読めなかったものが残り、読み込み直せない）
+    if (early?.state === 'loaded') return void Promise.resolve().then(done)
+    script.addEventListener('load', done)
+    script.addEventListener('error', () => failed('Google のログインの部品を読み込めませんでした（ネットワークか、ブラウザの設定で止められています）'))
+    if (early) return
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.async = true
     document.head.append(script)
   })
   return gisLoading
@@ -110,6 +134,19 @@ export function preloadGis(clientId?: string, retries = GIS_RETRIES): Promise<vo
 /** ログインの部品を読み込み終えているか（読み込み終えていれば、押した処理の中で、待たずに Google の窓を開ける） */
 export function signInReady(): boolean {
   return !!gis()
+}
+
+/**
+ * ログインのボタンを押せるようになったら終わる（部品と窓の準備ができた。または、読み込めないまま GIS_GIVE_UP_MS たった）。
+ * それまでボタンは「準備しています…」で押せない（押すと「数秒待ってから、もう一度押してください」になっていた：エラーの記録 2026-12-07〜11）。
+ * 読み込めないまま押せるようになったときは、押すと「インターネットにつながっているかを確かめて…」と出て、読み込み直す（signIn）
+ */
+export function whenSignInReady(clientId: string): Promise<void> {
+  const loading = preloadGis(clientId).catch(() => {})
+  const left = gisSince ? GIS_GIVE_UP_MS - (Date.now() - gisSince) : 0
+  // 少しだけ遅らせて、押したときに「30秒を過ぎた」と分かるように
+  const giveUp = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, left) + 50))
+  return Promise.race([loading, giveUp])
 }
 
 export interface SignInOptions {
