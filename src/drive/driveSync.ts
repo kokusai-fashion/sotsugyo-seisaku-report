@@ -24,6 +24,8 @@ const REPORT_NAME = '原稿.json'
 const PHOTOS_FOLDER = '写真'
 /** 書き出した PDF に付ける印（appProperties の kind）。次に書き出したときは、この印のファイルを新しくする */
 const PDF_KIND = 'pdf'
+/** ドライブの原稿を開くとき、写真を同時に受け取る数（downloadImages） */
+const DOWNLOAD_PARALLEL = 4
 /** 書くのをやめてから、ドライブに送るまで */
 const SYNC_DELAY_MS = 5000
 /** 送れなかった（電波がない・Google 側の問題）ときに、やり直すまで */
@@ -534,19 +536,35 @@ export class DriveSync {
     for (const id of new Set(usedImageIds(report))) if (this.photos.has(id) && !(await getImage(id))) missing.push(id)
     const images: StoredImage[] = []
     onProgress?.(0, missing.length)
-    for (const [i, id] of missing.entries()) {
-      const file = this.photos.get(id)!
-      const blob = await readFile(this.need(), file.id)
-      const image = {
-        id,
-        blob: blob.type.startsWith('image/') ? blob : new Blob([blob], { type: 'image/jpeg' }),
-        widthPx: Number(file.appProperties?.widthPx) || 1,
-        heightPx: Number(file.appProperties?.heightPx) || 1,
+    // DOWNLOAD_PARALLEL 枚ずつ同時に受け取る（前は1枚ずつで、写真の多い原稿を別の端末ではじめて開くと時間がかかっていた：依頼者 2026-12-12）。
+    // 1枚でも受け取れなければ、次の写真は受け取り始めずに、うまくいかなかったことにする（今までどおり。受け取り中のものは、終わればこの端末に入れておく）
+    let next = 0
+    let done = 0
+    let failed = false
+    const worker = async () => {
+      while (!failed && next < missing.length) {
+        const i = next++
+        const id = missing[i]
+        const file = this.photos.get(id)!
+        try {
+          const blob = await readFile(this.need(), file.id)
+          const image = {
+            id,
+            blob: blob.type.startsWith('image/') ? blob : new Blob([blob], { type: 'image/jpeg' }),
+            widthPx: Number(file.appProperties?.widthPx) || 1,
+            heightPx: Number(file.appProperties?.heightPx) || 1,
+          }
+          await putImage(image)
+          images[i] = image
+          // うまくいかなかったあとは知らせない（「うまくいかなかった」の画面を、受け取っている途中の画面で上書きしないように）
+          if (!failed) onProgress?.(++done, missing.length)
+        } catch (e) {
+          failed = true
+          throw e
+        }
       }
-      await putImage(image)
-      images.push(image)
-      onProgress?.(i + 1, missing.length)
     }
+    await Promise.all(Array.from({ length: Math.min(DOWNLOAD_PARALLEL, missing.length) }, worker))
     return images
   }
 

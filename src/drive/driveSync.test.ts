@@ -42,6 +42,10 @@ const signIns: SignInOptions[] = []
 let nextSignIn: (() => Promise<Token>) | null = null
 /** 出した許可の番号（fake-1, fake-2, …） */
 let tokenSeq = 0
+/** 写真のファイルを受け取っている数と、その最大（同時に受け取る数を見る）。photoReadFail：受け取れないことにする写真のファイル */
+let photoReading = 0
+let photoReadingMax = 0
+let photoReadFail = ''
 vi.mock('./driveApi', async (importOriginal) => {
   const original = await importOriginal<typeof import('./driveApi')>()
   return {
@@ -57,7 +61,16 @@ vi.mock('./driveApi', async (importOriginal) => {
     ensureFolder: async (_t: unknown, name = 'root') => `folder-${name}`,
     listChildren: async (_t: unknown, folderId: string) => (folderId === 'folder-root' ? pdfFiles : photoFiles),
     findFile: async () => (remote ? { id: remote.id, name: '原稿.json', modifiedTime: remote.modifiedTime, appProperties: remote.appProperties } : null),
-    readFile: async () => new Blob([JSON.stringify({ kind: 'sotsugyo-seisaku-report-drive', savedAt: remote!.modifiedTime, device: 'iPhone・Safari', report: remote!.report })]),
+    readFile: async (_t: unknown, fileId: string) => {
+      if (fileId.startsWith('dl-')) {
+        photoReadingMax = Math.max(photoReadingMax, ++photoReading)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        photoReading--
+        if (fileId === photoReadFail) throw new original.DriveError('network', '受け取れなかった')
+        return new Blob([fileId], { type: 'image/jpeg' })
+      }
+      return new Blob([JSON.stringify({ kind: 'sotsugyo-seisaku-report-drive', savedAt: remote!.modifiedTime, device: 'iPhone・Safari', report: remote!.report })])
+    },
     saveFile: async (_t: unknown, file: { name: string; fileId?: string; folderId: string; content: Blob; appProperties?: Record<string, string>; rename?: boolean }) => {
       saved.push({ name: file.name, fileId: file.fileId })
       const modifiedTime = `2026-10-06T10:${String(++clock).padStart(2, '0')}:00.000Z`
@@ -114,6 +127,9 @@ beforeEach(() => {
   signIns.length = 0
   nextSignIn = null
   tokenSeq = 0
+  photoReading = 0
+  photoReadingMax = 0
+  photoReadFail = ''
 })
 
 describe('ログインしたあと、どの原稿で始めるか', () => {
@@ -229,6 +245,42 @@ describe('ドライブに送るとき（原稿を消さない・混ぜない）'
     await drive.flush()
     expect(saved).toEqual([])
     expect(drive.getState().status.kind).toBe('conflict')
+  })
+
+  // 前は1枚ずつ受け取っていて、写真の多い原稿を別の端末ではじめて開くのに時間がかかっていた（依頼者 2026-12-12）
+  it('ドライブの原稿を開くとき、この端末にない写真を4枚ずつ同時に受け取り、何枚受け取ったかを知らせる', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `dl${i}`)
+    photoFiles = ids.map((id) => ({ id: `dl-${id}`, name: `${id}.jpg`, modifiedTime: 'x', appProperties: { imageId: id, widthPx: '30', heightPx: '20' } }))
+    remote = { id: 'r1', modifiedTime: '2026-10-06T09:00:00.000Z', report: { ...written('次郎'), workPhotos: [{ layout: 1, imageIds: ids }] } }
+    const drive = await loggedIn()
+    const r = await drive.resolve(null)
+    expect(r.kind).toBe('remote')
+    const progress: string[] = []
+    const images = await drive.downloadImages(r.kind === 'remote' ? r.remote.report : written('x'), (done, total) => progress.push(`${done}/${total}`))
+    expect(photoReadingMax).toBe(4)
+    // 受け取った写真は、原稿の順のまま
+    expect(images.map((i) => i.id)).toEqual(ids)
+    expect(images[0]).toMatchObject({ widthPx: 30, heightPx: 20 })
+    expect(progress).toEqual(['0/10', ...ids.map((_, i) => `${i + 1}/10`)])
+    // この端末に入れたので、もう一度開いても受け取らない
+    expect(await drive.downloadImages(r.kind === 'remote' ? r.remote.report : written('x'))).toEqual([])
+  })
+
+  it('写真を1枚でも受け取れなければ、次の写真は受け取り始めずに、うまくいかなかったことにする', async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `ng${i}`)
+    photoFiles = ids.map((id) => ({ id: `dl-${id}`, name: `${id}.jpg`, modifiedTime: 'x', appProperties: { imageId: id } }))
+    remote = { id: 'r1', modifiedTime: '2026-10-06T09:00:00.000Z', report: { ...written('次郎'), workPhotos: [{ layout: 1, imageIds: ids }] } }
+    photoReadFail = 'dl-ng1'
+    const drive = await loggedIn()
+    const r = await drive.resolve(null)
+    let last = 0
+    await expect(drive.downloadImages(r.kind === 'remote' ? r.remote.report : written('x'), (done) => (last = done))).rejects.toMatchObject({ code: 'network' })
+    const atFailure = last
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    // 同時に受け取っていた分（4枚）より先は受け取り始めず、うまくいかなかったあとは知らせない（画面を「受け取っています」に戻さない）
+    expect(last).toBe(atFailure)
+    expect(last).toBeLessThan(4)
+    expect(photoReadingMax).toBe(4)
   })
 
   it('ドライブで写真をゴミ箱に入れていても、この端末から消す前に送り直す', async () => {
