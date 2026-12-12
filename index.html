@@ -2,6 +2,9 @@
 <html lang="ja" data-vivliostyle-paginated="true">
   <head>
     <meta charset="UTF-8" />
+    <!-- Google のログインの部品を、ページを開いてすぐ読み込み始める（ログインのボタンを押せるまでを短く。public/gis-start.js）。
+         いちばん上に置き、async で、ツールのファイル・見た目の設定を受け取り終わるのを待たない（前は body の終わりにあり、待たされていた） -->
+    <script async src="./gis-start.js"></script>
     <!-- ブラウザのタブの印と、スマホのホーム画面のアイコン（mockups/v40 案B。scripts/make-icons.mjs で作る） -->
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png" />
@@ -21,8 +24,6 @@
     <div id="root"><p style="margin: 0; padding-top: 42vh; text-align: center; font: 15px/1.6 sans-serif; color: #77736b">読み込んでいます…</p></div>
     <!-- 古いブラウザ（古い macOS の Safari など）では、真っ白にせずに知らせる（依頼者の選択 2026-11-17 mockups/v136 案B。public/old-browser.js）。プログラムより前に読む -->
     <script src="./old-browser.js"></script>
-    <!-- Google のログインの部品を、ページを開いてすぐ読み込み始める（ログインのボタンを押せるまでを短く。public/gis-start.js） -->
-    <script src="./gis-start.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
