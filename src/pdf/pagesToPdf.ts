@@ -62,6 +62,8 @@ export interface PagesToPdfResult {
   steps: Steps
   /** 各ページの JPEG の大きさ（バイト） */
   pageBytes: number[]
+  /** 待つ時間の上限まで描き直しても、写真の所が無地のままだったページ（何ページ目か（1から）と、その写真の数。Safari・Firefox だけ調べる） */
+  blankPhotos: { page: number; count: number }[]
 }
 
 /**
@@ -95,10 +97,12 @@ const KNOWN_VARIABLES = ['--viv-layoutUnitAdj', '--viv-outputScale']
 
 /**
  * Safari・Firefox は、SVG の中の画像や書体を読み込み終える前に描いてしまうことがある。
- * 描き直して、絵が変わらなくなるまで待つ（最大の回数と、待つ時間）
+ * 描き直して、写真の所に絵が入り、絵が変わらなくなるまで待つ（描き直す間と、1ページで待つ時間の上限）。
+ * 前は「続けて2回同じ絵なら終わり」だけで、写真の読み込みが遅いと、途中でやめて写真の抜けた PDF になった
+ * （Mac の Safari で、写真が何枚も消えた：届いた声 1213-001）
  */
-const REDRAW_MAX = 5
 const REDRAW_WAIT_MS = 120
+const REDRAW_MAX_MS = 4000
 const needsRedraw = () => (navigator.vendor ?? '').startsWith('Apple') || /Firefox\//.test(navigator.userAgent)
 
 const nextFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -226,8 +230,78 @@ function fingerprint(canvas: HTMLCanvasElement): string {
   return String(hash)
 }
 
-/** SVG（data: URL）を、白地の canvas に描く */
-async function drawSvg(url: string, width: number, height: number, scale: number): Promise<HTMLCanvasElement> {
+/**
+ * 写真（img）の見えている所（複製の左上からの CSS の px）。トリミングなどで、はみ出しを隠している枠の外は除く。小さすぎるものは数えない
+ */
+export function photoAreas(root: HTMLElement): DOMRect[] {
+  const base = root.getBoundingClientRect()
+  const areas: DOMRect[] = []
+  for (const img of root.querySelectorAll('img')) {
+    let { left, top, right, bottom } = img.getBoundingClientRect()
+    for (let el = img.parentElement; el; el = el === root ? null : el.parentElement) {
+      const style = getComputedStyle(el)
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+      const r = el.getBoundingClientRect()
+      left = Math.max(left, r.left)
+      top = Math.max(top, r.top)
+      right = Math.min(right, r.right)
+      bottom = Math.min(bottom, r.bottom)
+    }
+    if (right - left < 12 || bottom - top < 12) continue
+    areas.push(new DOMRect(left - base.left, top - base.top, right - left, bottom - top))
+  }
+  return areas
+}
+
+/**
+ * 描いた絵の、写真の所が無地のまま（写真がまだ描かれていない）か。縁（図の枠の線）を避けて内側を小さく縮め、明るさのばらつきで見る。
+ * 無地に近い写真（布の見本など）も無地と見えることがあるが、そのときは待つ時間の上限まで描き直すだけ（できる PDF は同じ）
+ */
+function blankPhotos(canvas: HTMLCanvasElement, areas: DOMRect[], scale: number): number {
+  const small = document.createElement('canvas')
+  small.width = small.height = 12
+  const ctx = small.getContext('2d', { willReadFrequently: true })!
+  let blank = 0
+  for (const a of areas) {
+    const inset = 0.15
+    ctx.clearRect(0, 0, 12, 12)
+    ctx.drawImage(canvas, (a.x + a.width * inset) * scale, (a.y + a.height * inset) * scale, a.width * (1 - 2 * inset) * scale, a.height * (1 - 2 * inset) * scale, 0, 0, 12, 12)
+    const data = ctx.getImageData(0, 0, 12, 12).data
+    let sum = 0
+    let squares = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+      sum += y
+      squares += y * y
+    }
+    const n = data.length / 4
+    if (squares / n - (sum / n) ** 2 < 1) blank++
+  }
+  small.width = small.height = 0
+  return blank
+}
+
+/**
+ * 描き直して、写真の所に絵が入り（blank が 0）、前に描いた絵と変わらなくなるまで待つ。maxMs を過ぎたら、そこでやめる。
+ * look：今の絵の特徴と、無地のままの写真の数。結果：描き直した回数と、最後に無地のままだった写真の数
+ */
+export async function redrawUntilSettled(draw: () => void, look: () => { print: string; blank: number }, waitMs = REDRAW_WAIT_MS, maxMs = REDRAW_MAX_MS): Promise<{ redraws: number; blank: number }> {
+  const started = performance.now()
+  let before = look()
+  let redraws = 0
+  while (performance.now() - started < maxMs) {
+    await sleep(waitMs)
+    draw()
+    redraws++
+    const after = look()
+    if (after.print === before.print && after.blank === 0) return { redraws, blank: 0 }
+    before = after
+  }
+  return { redraws, blank: before.blank }
+}
+
+/** SVG（data: URL）を、白地の canvas に描く。areas：写真の見えている所（Safari・Firefox で、描けたかを確かめる） */
+async function drawSvg(url: string, width: number, height: number, scale: number, areas: DOMRect[]): Promise<{ canvas: HTMLCanvasElement; blank: number }> {
   const img = await loadImage(url)
   await img.decode().catch(() => {})
   const canvas = document.createElement('canvas')
@@ -240,18 +314,10 @@ async function drawSvg(url: string, width: number, height: number, scale: number
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
   }
   draw()
-  if (needsRedraw()) {
-    let before = fingerprint(canvas)
-    for (let i = 0; i < REDRAW_MAX; i++) {
-      await sleep(REDRAW_WAIT_MS)
-      draw()
-      const after = fingerprint(canvas)
-      if (after === before) break
-      before = after
-    }
-  }
+  let blank = 0
+  if (needsRedraw()) ({ blank } = await redrawUntilSettled(draw, () => ({ print: fingerprint(canvas), blank: blankPhotos(canvas, areas, scale) })))
   img.src = ''
-  return canvas
+  return { canvas, blank }
 }
 
 type ShotContext = Awaited<ReturnType<(typeof import('modern-screenshot'))['createContext']>>
@@ -261,7 +327,7 @@ type ShotContext = Awaited<ReturnType<(typeof import('modern-screenshot'))['crea
  * modern-screenshot の作業の入れ物（shared.context）は、ページごとに作り直すと、毎回、要素の標準の見た目を調べ直す（隠した iframe を作る）ので、
  * 1回の書き出しの間は使い回し、ページごとに中身（撮る要素・書体・SVG の CSS）だけを入れ替える（長い原稿で 2 割ほど速くなる）
  */
-async function rasterize(node: HTMLElement, width: number, height: number, scale: number, fontCss: string, steps: Steps, shared: { context: ShotContext | null }): Promise<HTMLCanvasElement> {
+async function rasterize(node: HTMLElement, width: number, height: number, scale: number, fontCss: string, steps: Steps, shared: { context: ShotContext | null }): Promise<{ canvas: HTMLCanvasElement; blank: number }> {
   const started = performance.now()
   const { createContext, domToForeignObjectSvg } = await import('modern-screenshot')
   let context = shared.context
@@ -281,9 +347,9 @@ async function rasterize(node: HTMLElement, width: number, height: number, scale
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`
   const drawStarted = performance.now()
   steps.svg += drawStarted - started
-  const canvas = await drawSvg(url, width, height, scale)
+  const drawn = await drawSvg(url, width, height, scale, needsRedraw() ? photoAreas(node) : [])
   steps.draw += performance.now() - drawStarted
-  return canvas
+  return drawn
 }
 
 function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
@@ -326,6 +392,7 @@ export async function pagesToPdf(pages: HTMLElement[], options: PagesToPdfOption
   const shared: { context: ShotContext | null } = { context: null }
   const steps: Steps = { clone: 0, fonts: 0, svg: 0, draw: 0, jpeg: 0 }
   const jpegs: Blob[] = []
+  const blankPages: { page: number; count: number }[] = []
   let widthPx = 0
   let heightPx = 0
   try {
@@ -341,7 +408,8 @@ export async function pagesToPdf(pages: HTMLElement[], options: PagesToPdfOption
       steps.clone += fontsStarted - pageStarted
       const fontCss = await fonts.css(pickFontFiles(fontFiles, collectUsedText(clone)))
       steps.fonts += performance.now() - fontsStarted
-      const canvas = await rasterize(clone, width, height, scale, fontCss, steps, shared)
+      const { canvas, blank } = await rasterize(clone, width, height, scale, fontCss, steps, shared)
+      if (blank) blankPages.push({ page: index + 1, count: blank })
       widthPx = canvas.width
       heightPx = canvas.height
       const jpegStarted = performance.now()
@@ -371,5 +439,6 @@ export async function pagesToPdf(pages: HTMLElement[], options: PagesToPdfOption
     ms: { load: loaded - started, capture: captured - loaded, assemble: finished - captured, total: finished - started },
     steps,
     pageBytes: jpegs.map((j) => j.size),
+    blankPhotos: blankPages,
   }
 }

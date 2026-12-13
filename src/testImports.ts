@@ -8,6 +8,7 @@ const modules = import.meta.glob([
   './editor/pageView.ts',
   './editor/reportOps.ts',
   './editor/textSpacing.ts',
+  './feedback/feedback.ts',
   './layout/document.ts',
   './model/images.ts',
   './model/storage.ts',
