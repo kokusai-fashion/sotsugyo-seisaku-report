@@ -3,6 +3,8 @@
 // - 偽物のドライブ（fakeGoogle.mjs）に、写真12枚の原稿を置いておく。ドライブの返事には、1回ごとに 300ms かかることにする
 // - スマホでログインすると、写真を受け取っている間は「写真 n / 12 枚」が出て、同時に受け取るのは4枚まで。12枚とも、この端末に入る
 // - 1枚ずつ受け取るより速い（12枚 × 300ms＝3.6秒かかっていたところが、その3分の1ほど）
+// - Safari のように、写真の Blob をしまうのを断るブラウザ（「Error preparing Blob/File data to be stored in object store」）でも、
+//   ログインのあとに先へ進め（前は「ログインのあとでつまずいた」で止まっていた：エラーの記録 2026-12-08〜13）、読み込み直しても写真が出る
 import { readFileSync } from 'node:fs'
 import { withEdge } from '../poc/edge.mjs'
 import { fakeDrive, routeGoogle } from './fakeGoogle.mjs'
@@ -90,10 +92,31 @@ await withEdge(async (browser) => {
   drive.delay = RTT
 
   // ---- スマホ（別の端末）ではじめてログインする ----
+  await loginOnPhone(browser, drive, made, ids, false)
+  // ---- Safari のように、写真の Blob をしまうのを断るスマホ（別の端末）で、はじめてログインする ----
+  await loginOnPhone(browser, drive, made, ids, true)
+})
+
+/** スマホ（新しい端末）でログインして、ドライブの原稿（写真12枚）を開く。refuseBlobs：Safari のまね（写真の Blob をしまうのを断る） */
+async function loginOnPhone(browser, drive, made, ids, refuseBlobs) {
+  const label = refuseBlobs ? '写真の Blob をしまうのを断るブラウザ（Safari のまね）でも、' : ''
   const ctx = await browser.createBrowserContext()
   const page = await ctx.newPage()
   page.on('pageerror', (e) => console.log('pageerror(drivePhotos):', e.message))
   await quiet(page)
+  if (refuseBlobs) {
+    await page.evaluateOnNewDocument(() => {
+      const put = IDBObjectStore.prototype.put
+      window.__blobRefusals = 0
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (value && typeof value === 'object' && value.blob instanceof Blob) {
+          window.__blobRefusals++
+          throw new DOMException('Error preparing Blob/File data to be stored in object store', 'UnknownError')
+        }
+        return put.call(this, value, key)
+      }
+    })
+  }
   await page.setViewport(PHONE)
   await routeGoogle(page, drive, CONFIG)
   // 写真のファイルを受け取っている数（同時にいくつか）
@@ -130,21 +153,42 @@ await withEdge(async (browser) => {
   const entered = await until(() => page.evaluate(() => !document.querySelector('.login-over')), 60000)
   const inSeconds = (Date.now() - clicked) / 1000
   const name = await page.evaluate(() => window.__editor?.getSnapshot()?.report.basicInfo.name)
-  check('別の端末ではじめてログインすると、ドライブの原稿（写真12枚）が開く', entered && name === '文化　写真子', JSON.stringify({ entered, name }))
+  const stuck = await page.evaluate(() => document.querySelector('.login-over')?.textContent ?? '')
+  check(`${label}別の端末ではじめてログインすると、ドライブの原稿（写真12枚）が開く`, entered && name === '文化　写真子', JSON.stringify({ entered, name, stuck: stuck.slice(0, 120) }))
   const notes = await page.evaluate(() => window.__photoNotes)
-  check('写真を受け取っている間は「写真 n / 12 枚」が出て、12枚まで進む', notes.length >= 2 && notes.at(-1) === `写真 ${COUNT} / ${COUNT} 枚`, notes.join('→'))
-  check('写真は4枚ずつ同時に受け取る（前は1枚ずつ）', maxInFlight === 4, `同時に ${maxInFlight} 枚`)
+  if (!refuseBlobs) check('写真を受け取っている間は「写真 n / 12 枚」が出て、12枚まで進む', notes.length >= 2 && notes.at(-1) === `写真 ${COUNT} / ${COUNT} 枚`, notes.join('→'))
+  if (!refuseBlobs) check('写真は4枚ずつ同時に受け取る（前は1枚ずつ）', maxInFlight === 4, `同時に ${maxInFlight} 枚`)
   const stored = await page.evaluate(async (list) => {
     const { getImage } = await window.__import('model/storage.ts')
     const got = await Promise.all(list.map((id) => getImage(id)))
     return got.map((g) => (g ? { size: g.blob.size, type: g.blob.type, w: g.widthPx } : null))
   }, ids)
   const sizes = made.photos.map((p) => Buffer.from(p.base64, 'base64').length)
-  check('12枚とも、この端末に入る（中身・大きさもそのまま）', stored.every((s, i) => s && s.size === sizes[i] && s.type === 'image/jpeg' && s.w === 1200), JSON.stringify(stored.filter((s, i) => !s || s.size !== sizes[i]).slice(0, 2)))
+  check(`${label}12枚とも、この端末に入る（中身・大きさもそのまま）`, stored.every((s, i) => s && s.size === sizes[i] && s.type === 'image/jpeg' && s.w === 1200), JSON.stringify(stored.filter((s, i) => !s || s.size !== sizes[i]).slice(0, 2)))
   const photoSeconds = (lastEnd - firstStart) / 1000
-  check(`写真を受け取る時間は、1枚ずつ（12枚 × ${RTT}ms＝${((COUNT * RTT) / 1000).toFixed(1)}秒）の半分より短い`, photoSeconds < (COUNT * RTT) / 1000 / 2, `${photoSeconds.toFixed(1)}秒（押してから書ける画面まで ${inSeconds.toFixed(1)}秒）`)
+  if (!refuseBlobs) check(`写真を受け取る時間は、1枚ずつ（12枚 × ${RTT}ms＝${((COUNT * RTT) / 1000).toFixed(1)}秒）の半分より短い`, photoSeconds < (COUNT * RTT) / 1000 / 2, `${photoSeconds.toFixed(1)}秒（押してから書ける画面まで ${inSeconds.toFixed(1)}秒）`)
+  if (refuseBlobs) {
+    const refusals = await page.evaluate(() => window.__blobRefusals)
+    // 同時に受け取っている4枚までは、ほぼ同時に Blob でしまおうとするので、断られるのは4回まで
+    check('ブラウザに断られるのは、はじめに同時に受け取った分（4回）まで。そのあとは初めから、断られない形でしまう', refusals >= 1 && refusals <= 4, `断られた回数 ${refusals}`)
+    // 読み込み直すと、この端末にしまった写真で開く（ドライブから受け取り直さない）。紙面の写真も出る
+    let fetched = 0
+    page.on('request', (r) => {
+      if (isPhoto(r)) fetched++
+    })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => window.__editor?.getSnapshot()?.layout && !document.querySelector('.login-over'), { timeout: 60000 }).catch(() => {})
+    const reopened = await page.evaluate(async () => {
+      const over = document.querySelector('.login-over')
+      if (over) over.querySelector('.login-btn:not(:disabled)')?.click()
+      await new Promise((r) => setTimeout(r, 3000))
+      const imgs = [...document.querySelectorAll('.page-viewport img')]
+      return { login: !!document.querySelector('.login-over'), shown: imgs.length, loaded: imgs.filter((i) => i.complete && i.naturalWidth > 100).length }
+    })
+    check('読み込み直しても、この端末にしまった写真で開き、紙面に写真が出る（受け取り直さない）', !reopened.login && reopened.shown > 0 && reopened.loaded === reopened.shown && fetched === 0, JSON.stringify({ ...reopened, fetched }))
+  }
   await ctx.close()
-})
+}
 
 const passed = results.filter(Boolean).length
 console.log(`\n${passed}/${results.length} 件 合格`)

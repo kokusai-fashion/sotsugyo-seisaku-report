@@ -443,6 +443,8 @@ await withEdge(async (browser) => {
   await page.evaluate(() => document.querySelector('.help-results button').click())
   await page.waitForSelector('.help-topic')
   await pause0(400)
+  // 画面の写真は、読み込み終わるまで待つ（ほかのテストと並べて流すと、0.4 秒では読み込み終わらないことがあった）
+  await page.waitForFunction(() => { const i = document.querySelector('.help-shot img'); return !i || (i.complete && i.naturalWidth > 0) }, { timeout: 5000 }).catch(() => {})
   const topic = await page.evaluate(() => ({
     title: document.querySelector('.help-topic h3')?.textContent,
     back: document.querySelector('.help-back')?.textContent,

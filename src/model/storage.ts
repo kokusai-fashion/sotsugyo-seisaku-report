@@ -148,16 +148,51 @@ export async function saveValue(key: string, value: unknown): Promise<void> {
   await promisify((await store('report', 'readwrite')).put(value, key))
 }
 
+/**
+ * 写真の中身を、Blob でなく ArrayBuffer でしまったもの（ブラウザが Blob をしまうのを断ったとき。読み出すときに Blob に戻す）。
+ * iPhone・iPad の Safari が「Error preparing Blob/File data to be stored in object store」で断ることがあり、
+ * ログインのあと、ドライブの写真をこの端末にしまえずに先へ進めなかった（エラーの記録 2026-12-08〜13。WebKit の不具合 268037：プライベートブラウズなど）
+ */
+interface StoredImageBytes {
+  id: string
+  bytes: ArrayBuffer
+  type: string
+  widthPx: number
+  heightPx: number
+}
+
+/** この端末のブラウザが、写真を Blob のまましまうのを断った（1回断られたら、そのあとは初めから ArrayBuffer でしまう） */
+let blobsRefused = false
+
 export async function putImage(image: StoredImage): Promise<void> {
-  await promisify((await store('images', 'readwrite')).put(image))
+  if (!blobsRefused) {
+    try {
+      await promisify((await store('images', 'readwrite')).put(image))
+      return
+    } catch (e) {
+      // 入れ物がいっぱいのときは、しまい方を変えても入らない
+      if (e instanceof DOMException && e.name === 'QuotaExceededError') throw e
+    }
+  }
+  const { blob, ...rest } = image
+  const bytes: StoredImageBytes = { ...rest, bytes: await blob.arrayBuffer(), type: blob.type }
+  await promisify((await store('images', 'readwrite')).put(bytes))
+  blobsRefused = true
+}
+
+/** しまってあった写真を、Blob の形にして返す（ArrayBuffer でしまったものも） */
+function fromStored(value: StoredImage | StoredImageBytes | undefined): StoredImage | undefined {
+  if (!value || !('bytes' in value)) return value
+  const { bytes, type, ...rest } = value
+  return { ...rest, blob: new Blob([bytes], { type }) }
 }
 
 export async function getImage(id: string): Promise<StoredImage | undefined> {
-  return promisify((await store('images', 'readonly')).get(id))
+  return fromStored(await promisify<StoredImage | StoredImageBytes | undefined>((await store('images', 'readonly')).get(id)))
 }
 
 export async function allImages(): Promise<StoredImage[]> {
-  return promisify((await store('images', 'readonly')).getAll())
+  return (await promisify<(StoredImage | StoredImageBytes)[]>((await store('images', 'readonly')).getAll())).map((v) => fromStored(v)!)
 }
 
 export async function deleteImage(id: string): Promise<void> {
