@@ -46,6 +46,10 @@ let tokenSeq = 0
 let photoReading = 0
 let photoReadingMax = 0
 let photoReadFail = ''
+/** ドライブに聞いたこと（フォルダ・原稿・写真の一覧）。noFolder：「卒業制作報告書」フォルダがまだない。folderSearchFail：次にフォルダを探すと失敗する */
+const asked: string[] = []
+let noFolder = false
+let folderSearchFail = false
 vi.mock('./driveApi', async (importOriginal) => {
   const original = await importOriginal<typeof import('./driveApi')>()
   return {
@@ -58,9 +62,18 @@ vi.mock('./driveApi', async (importOriginal) => {
     },
     signInReady: () => true,
     account: async () => ({ email, usage: 0 }),
-    ensureFolder: async (_t: unknown, name = 'root') => `folder-${name}`,
-    listChildren: async (_t: unknown, folderId: string) => (folderId === 'folder-root' ? pdfFiles : photoFiles),
-    findFile: async () => (remote ? { id: remote.id, name: '原稿.json', modifiedTime: remote.modifiedTime, appProperties: remote.appProperties } : null),
+    ensureFolder: async (_t: unknown, name = 'root') => (asked.push(`ensureFolder:${name}`), `folder-${name}`),
+    findFolder: async (_t: unknown, name = 'root') => {
+      asked.push(`findFolder:${name}`)
+      if (folderSearchFail) {
+        folderSearchFail = false
+        throw new original.DriveError('network', '探せなかった')
+      }
+      return noFolder ? null : `folder-${name}`
+    },
+    createFolder: async (_t: unknown, name = 'root') => (asked.push(`createFolder:${name}`), `folder-${name}`),
+    listChildren: async (_t: unknown, folderId: string) => (asked.push(`listChildren:${folderId}`), folderId === 'folder-root' ? pdfFiles : photoFiles),
+    findFile: async (_t: unknown, _folderId: string, name: string) => (asked.push(`findFile:${name}`), remote ? { id: remote.id, name: '原稿.json', modifiedTime: remote.modifiedTime, appProperties: remote.appProperties } : null),
     readFile: async (_t: unknown, fileId: string) => {
       if (fileId.startsWith('dl-')) {
         photoReadingMax = Math.max(photoReadingMax, ++photoReading)
@@ -130,6 +143,9 @@ beforeEach(() => {
   photoReading = 0
   photoReadingMax = 0
   photoReadFail = ''
+  asked.length = 0
+  noFolder = false
+  folderSearchFail = false
 })
 
 describe('ログインしたあと、どの原稿で始めるか', () => {
@@ -184,6 +200,36 @@ describe('ログインしたあと、どの原稿で始めるか', () => {
     drive.activate()
     await drive.overwrite(written('花子'), r.kind === 'conflict' ? r.remote : undefined)
     expect(saved.filter((x) => x.name === '原稿.json')).toEqual([{ name: '原稿.json', fileId: 'r1' }])
+  })
+
+  // ログインのあと、ドライブの返事を待つ回数を減らす（前は7回、1つずつ待っていた：依頼者 2026-12-12）
+  it('はじめての学生：フォルダはログインしてすぐ探し、なければ作る。作ったばかりのフォルダの中は探さない', async () => {
+    noFolder = true
+    const drive = await loggedIn()
+    expect(await drive.resolve(null)).toEqual({ kind: 'new' })
+    expect(asked).toEqual(['findFolder:root', 'createFolder:root', 'createFolder:写真'])
+  })
+
+  it('別の端末ではじめて：ログインしてすぐ探したフォルダを使い（探し直さない）、写真のフォルダと原稿は同時に探す', async () => {
+    remote = { id: 'r1', modifiedTime: '2026-10-06T09:00:00.000Z', report: written('次郎') }
+    const drive = await loggedIn()
+    const r = await drive.resolve(null)
+    expect(r.kind === 'remote' && r.remote.report.basicInfo.name).toBe('次郎')
+    expect(asked.filter((a) => a.startsWith('findFolder'))).toEqual(['findFolder:root'])
+    expect(asked.slice(1, 3).sort()).toEqual(['ensureFolder:写真', 'findFile:原稿.json'])
+    expect(asked).toContain('listChildren:folder-写真')
+  })
+
+  it('ログインしてすぐフォルダを探せなかったら、あとで探し直す。書いている途中のログインし直しでは探さない', async () => {
+    remote = { id: 'r1', modifiedTime: '2026-10-06T09:00:00.000Z', report: written('次郎') }
+    folderSearchFail = true
+    const drive = await loggedIn()
+    expect((await drive.resolve(written('次郎'))).kind).toBe('local')
+    expect(asked.filter((a) => a.startsWith('findFolder'))).toEqual(['findFolder:root', 'findFolder:root'])
+    drive.activate()
+    asked.length = 0
+    await drive.login()
+    expect(asked).toEqual([])
   })
 
   it('この端末に別のアカウントの原稿があれば知らせる（ドライブに送っていない変更があるかも）', async () => {

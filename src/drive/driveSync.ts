@@ -2,7 +2,7 @@ import { migrateReport } from '../model/migrate'
 import { getImage, putImage, usedImageIds, type StoredImage } from '../model/storage'
 import type { Report } from '../model/types'
 import { deviceId, deviceName } from './device'
-import { account, DriveError, ensureFolder, findFile, getFileState, listChildren, readFile, saveFile, signIn, signInReady, type DriveFile, type Token } from './driveApi'
+import { account, createFolder, DriveError, ensureFolder, findFile, findFolder, getFileState, listChildren, readFile, saveFile, signIn, signInReady, type DriveFile, type Token } from './driveApi'
 
 /**
  * 原稿を Google ドライブにも保存する（mockups/v18 案3・v19 案A）。
@@ -207,6 +207,8 @@ export class DriveSync {
   private pdfQueue: Promise<unknown> = Promise.resolve()
   /** PDF を作ったときの文を置く順番待ち（updatePdfTexts。続けて作っても、ファイルが2つできないように） */
   private textsQueue: Promise<unknown> = Promise.resolve()
+  /** ログインしてすぐ探し始めた「卒業制作報告書」フォルダ（resolve で使う。なければ null） */
+  private rootSearch: { accessToken: string; found: Promise<string | null> } | null = null
 
   constructor(clientId: string) {
     this.clientId = clientId
@@ -267,6 +269,13 @@ export class DriveSync {
     // chooseAccount：「別のアカウントでログイン」。前のアカウントを使わず、アカウントを選ぶ画面を出す
     const hint = options.chooseAccount ? undefined : this.previousEmail
     const token = await signIn(this.clientId, hint ? { prompt: '', hint } : { prompt: 'select_account' })
+    // はじめのログイン（まだ始めていない）なら、アカウントを聞くのと同時に、フォルダも探し始める（resolve で使う。
+    // ドライブの返事を待つ回数を減らす：ログインのあとに時間がかかっていた。依頼者 2026-12-12）。探すだけで、作らない
+    if (!this.active) {
+      const found = findFolder(token)
+      found.catch(() => {})
+      this.rootSearch = { accessToken: token.accessToken, found }
+    }
     const { email } = await account(token)
     if (this.active && this.link && email !== this.link.email) throw new DriveError('account', `最初と同じアカウント（${this.link.email}）でログインしてください`)
     this.token = token
@@ -432,16 +441,30 @@ export class DriveSync {
   async resolve(local: Report | null): Promise<Resolution> {
     const token = this.need()
     const email = this.state.email ?? ''
+    const search = this.rootSearch?.accessToken === token.accessToken ? this.rootSearch.found : null
+    this.rootSearch = null
     if (this.link && this.link.email !== email) {
       return { kind: 'otherAccount', previousEmail: this.link.email, unsynced: !!local && local.updatedAt !== this.link.syncedUpdatedAt }
     }
-    const folderId = await ensureFolder(token)
-    const photosFolderId = await ensureFolder(token, PHOTOS_FOLDER, folderId)
+    // 「卒業制作報告書」フォルダ（ログインしてすぐ探し始めていれば、その答え。探せていなければ、ここで探す）。なければ作る
+    const found = search ? await search.catch(() => undefined) : undefined
+    const existing = found === undefined ? await findFolder(token) : found
+    const folderId = existing ?? (await createFolder(token))
+    let photosFolderId: string
+    let file: DriveFile | null
+    if (existing) {
+      // 写真のフォルダ（なければ作る）と原稿のファイルは、同時に探す
+      ;[photosFolderId, file] = await Promise.all([ensureFolder(token, PHOTOS_FOLDER, folderId), findFile(token, folderId, REPORT_NAME)])
+    } else {
+      // 作ったばかりのフォルダは空：写真のフォルダは探さずに作り、原稿も探さない
+      photosFolderId = await createFolder(token, PHOTOS_FOLDER, folderId)
+      file = null
+    }
     // フォルダが変わった（ドライブでゴミ箱に入れたなど）ら、前のつながりは使わない
     const keep = this.link?.folderId === folderId ? this.link : null
     this.link = { ...keep, email, folderId, photosFolderId }
     writeLink(this.link)
-    return this.compare(local)
+    return this.compare(local, { file, emptyPhotos: !existing })
   }
 
   /**
@@ -464,14 +487,27 @@ export class DriveSync {
     }
   }
 
-  /** ドライブの最新の原稿と比べる（ログインしたとき・「読み込み直す」） */
-  async compare(local: Report | null): Promise<Resolution> {
+  /**
+   * ドライブの最新の原稿と比べる（ログインしたとき・「読み込み直す」）。
+   * found：resolve で探した原稿のファイル（なければ、ここで探す）。emptyPhotos：写真のフォルダを作ったばかり（空なので、一覧を聞かない）
+   */
+  async compare(local: Report | null, found?: { file: DriveFile | null; emptyPhotos?: boolean }): Promise<Resolution> {
     const token = this.need()
     const link = this.link!
-    await this.loadPhotoList()
-    const file = await findFile(token, link.folderId, REPORT_NAME)
-    if (!file) return local ? { kind: 'local', upload: true } : { kind: 'new' }
-    if (!local) return { kind: 'remote', remote: await this.readRemote(file) }
+    // 写真の一覧と、原稿のファイル（の中身）は、同時に聞く（前は1つずつ待っていた：依頼者 2026-12-12）。一覧は、比べる前に聞き終える
+    if (found?.emptyPhotos) this.photos.clear()
+    const listing = found?.emptyPhotos ? Promise.resolve() : this.loadPhotoList()
+    listing.catch(() => {})
+    const file = found ? found.file : await findFile(token, link.folderId, REPORT_NAME)
+    if (!file) {
+      await listing
+      return local ? { kind: 'local', upload: true } : { kind: 'new' }
+    }
+    if (!local) {
+      const [remote] = await Promise.all([this.readRemote(file), listing])
+      return { kind: 'remote', remote }
+    }
+    await listing
     const sameFile = link.reportFileId === file.id
     // 最後にドライブに保存したのがこの端末なら（送れたのに返事が届かなかったなど）、別の端末の保存ではない
     const own = sameFile && file.appProperties?.writer === deviceId()

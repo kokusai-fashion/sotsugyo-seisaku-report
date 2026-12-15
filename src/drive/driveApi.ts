@@ -340,8 +340,11 @@ export async function findFolder(token: Token, name = FOLDER_NAME, parentId?: st
 
 /** フォルダ（なければ作る）。省いたら、マイドライブの「卒業制作報告書」フォルダ */
 export async function ensureFolder(token: Token, name = FOLDER_NAME, parentId?: string): Promise<string> {
-  const found = await findFolder(token, name, parentId)
-  if (found) return found
+  return (await findFolder(token, name, parentId)) ?? createFolder(token, name, parentId)
+}
+
+/** フォルダを作る（探さずに。作ったばかりのフォルダの中に作るときなど） */
+export async function createFolder(token: Token, name = FOLDER_NAME, parentId?: string): Promise<string> {
   const res = await call(token, `${API}/files?fields=id`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=UTF-8' },

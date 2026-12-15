@@ -856,6 +856,8 @@ await withEdge(async (browser) => {
       const r = [...document.querySelectorAll('.palette .tb')].find((b) => b.textContent.includes('図を入れる')).getBoundingClientRect()
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
     })
+    // 段落に入った直後は左の道具を描き直していて、すぐ押すと写真を選ぶ画面が出ないことがある（人は押すまでに間がある。2026-12-13・12-15 に2回止まった）
+    await wait(400)
     const [chooser] = await Promise.all([page.waitForFileChooser(), page.mouse.click(btn.x, btn.y)])
     await chooser.accept([join(process.cwd(), 'docs', 'guide-images', 'sample', 'design.jpg')])
     // 待つ間に打った字も入る
