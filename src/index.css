@@ -868,6 +868,22 @@ body.resizing .page-viewport { pointer-events: none; }
 .pdf-perm .okmark { grid-row: span 2; align-self: center; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ok); color: #fff; }
 .pdf-perm .okmark svg { width: 16px; height: 16px; }
 .pdf-edited { margin: -4px 0 12px; padding: 6px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; line-height: 1.6; }
+/* PDF にするページ（依頼者の選択 2026-12-15 mockups/v143 案D：すべて・いま開いているページだけ・ページを指定） */
+.pdf-pages { min-width: 0; margin: 4px 0 12px; padding: 4px 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.pdf-pages legend { margin-left: -4px; padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; }
+.pdf-page-opt { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; padding: 7px 2px; cursor: pointer; }
+.pdf-page-opt + .pdf-page-opt { border-top: 1px dashed var(--line); }
+.pdf-page-opt input[type='radio'] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.pdf-page-opt b { display: block; font-size: 13.5px; font-weight: 500; }
+.pdf-page-opt input:checked + span b { font-weight: 700; }
+.pdf-page-opt small { display: block; margin-top: 1px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.pdf-page-opt label { cursor: pointer; }
+/* iPhone は 16px より小さい字の欄に入ると画面が拡大されるので 16px */
+.pdf-pages-input { display: block; box-sizing: border-box; width: min(260px, 100%); margin: 6px 0 3px; padding: 6px 10px; border: 1.5px solid var(--accent); border-radius: 8px; font: inherit; font-size: 16px; background: #fff; color: var(--ink); }
+.pdf-pages-input:focus { outline: 2px solid var(--accent-soft); outline-offset: 1px; }
+.pdf-pages-got { display: block; min-height: 1.6em; margin-top: 4px; font-size: 13px; font-weight: 700; line-height: 1.6; color: var(--accent); }
+.pdf-pages-got.ng { font-weight: 500; color: var(--error); }
+.pdf-partial-note b { display: block; }
 .pdf-file { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: center; margin: 4px 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-bg); }
 .pdf-file > svg { width: 28px; height: 28px; color: var(--accent); }
 .pdf-file b { display: block; font-size: 13.5px; overflow-wrap: anywhere; }

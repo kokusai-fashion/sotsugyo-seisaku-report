@@ -23,15 +23,17 @@ const MARK_STYLE = [
 ].join(';')
 
 export const CHECK_MARK_TEXT = '点検用'
+/** ページを選んで作った PDF の印（提出用と見分けられるように。依頼者の選択 2026-12-15 mockups/v144 確かめ用の印。許可の前でも「点検用」の代わりにこれだけ） */
+export const TRIAL_MARK_TEXT = '確かめ用'
 
 /** PDF に入れるページ（.print-skip でないページ）に印を置く。返す関数で外す */
-export function addCheckMarks(pages: HTMLElement[]): () => void {
+export function addCheckMarks(pages: HTMLElement[], text = CHECK_MARK_TEXT): () => void {
   const added: { mark: HTMLElement; page: HTMLElement; position: string }[] = []
   for (const page of pages) {
     if (page.classList.contains('print-skip')) continue
     const mark = document.createElement('div')
     mark.className = 'check-mark'
-    mark.textContent = CHECK_MARK_TEXT
+    mark.textContent = text
     mark.style.cssText = MARK_STYLE
     const position = page.style.position
     if (getComputedStyle(page).position === 'static') page.style.position = 'relative'
