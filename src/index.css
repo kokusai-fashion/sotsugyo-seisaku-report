@@ -884,6 +884,21 @@ body.resizing .page-viewport { pointer-events: none; }
 .pdf-pages-got { display: block; min-height: 1.6em; margin-top: 4px; font-size: 13px; font-weight: 700; line-height: 1.6; color: var(--accent); }
 .pdf-pages-got.ng { font-weight: 500; color: var(--error); }
 .pdf-partial-note b { display: block; }
+/* 直したところに色を付ける（mockups/v144 ② イ。コースのスイッチが入っているときだけ） */
+.pdf-marks { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.pdf-marks-check { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; cursor: pointer; }
+.pdf-marks-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pdf-marks-check input:disabled { cursor: default; }
+.pdf-marks-check input:disabled + b { color: var(--muted); }
+.pdf-marks-check b { font-size: 13.5px; font-weight: 700; }
+.pdf-marks-check b .red { color: #d0021b; }
+.pdf-marks-check input:disabled + b .red { color: inherit; }
+.pdf-marks .in { margin-left: 28px; min-width: 0; }
+.pdf-marks small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.pdf-marks-from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
+/* iPhone は 16px より小さい字の欄に入ると画面が拡大されるので 16px */
+.pdf-marks-from select { max-width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; }
+@media (min-width: 700px) and (hover: hover) { .pdf-marks-from select { font-size: 13px; } }
 .pdf-file { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: center; margin: 4px 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-bg); }
 .pdf-file > svg { width: 28px; height: 28px; color: var(--accent); }
 .pdf-file b { display: block; font-size: 13.5px; overflow-wrap: anywhere; }

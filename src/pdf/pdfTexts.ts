@@ -16,6 +16,8 @@ export interface PdfText {
   /** ISO 8601 */
   at: string
   texts: Record<string, string>
+  /** その PDF のページの数（比べる元を選ぶところに出す。2026-12-15 の初めの版で覚えた分にはない） */
+  pages?: number
 }
 
 /** 覚えておく文（新しい順）。学籍番号：共用のパソコンで、ほかの学生の分と混ぜないため（空のときは見ない） */
@@ -32,8 +34,8 @@ export const PDF_TEXTS_KEEP = 5
 export const PDF_TEXTS_KEY = 'pdfTexts'
 
 /** 図表への参照の印（番号は図が増えると変わるので、番号でなく、つながる図表の ID で覚える） */
-const REF_OPEN = ''
-const REF_CLOSE = ''
+export const REF_OPEN = '\uE000'
+export const REF_CLOSE = '\uE001'
 
 /** 段落の文（参照は印と図表の ID。括弧ありは「(」を付ける） */
 function inlineText(content: InlineNode[]): string {
@@ -96,11 +98,11 @@ const sameStudent = (a: string, b: string) => !a || !b || a === b
  * PDF を作ったときの文を足す（prev：これまで。ほかの学生の分なら捨てる）。
  * 前のと文が同じなら足さない（前の日時のまま）。同じ日にもう一度作ったら、その日の分を新しくする
  */
-export function addPdfText(prev: PdfTexts | null | undefined, report: Report, at = new Date()): PdfTexts {
+export function addPdfText(prev: PdfTexts | null | undefined, report: Report, at = new Date(), pages?: number): PdfTexts {
   const studentId = report.basicInfo.studentId.trim()
   const list = prev && sameStudent(prev.studentId, studentId) ? prev.list : []
   const texts = textsOf(report)
-  const next = list[0] && sameTexts(list[0].texts, texts) ? list : [{ at: at.toISOString(), texts }, ...list]
+  const next = list[0] && sameTexts(list[0].texts, texts) ? list : [{ at: at.toISOString(), texts, ...(pages ? { pages } : {}) }, ...list]
   return { version: 1, studentId: studentId || prev?.studentId || '', list: tidy(next) }
 }
 
@@ -120,7 +122,9 @@ export function parsePdfTexts(raw: unknown): PdfTexts | null {
     (t): t is PdfText =>
       !!t && typeof t.at === 'string' && !Number.isNaN(new Date(t.at).getTime()) && !!t.texts && typeof t.texts === 'object' && Object.values(t.texts).every((s) => typeof s === 'string'),
   )
-  return { version: 1, studentId: typeof v.studentId === 'string' ? v.studentId : '', list: tidy(list) }
+  // ページの数は、数のときだけ残す
+  const clean = list.map((t): PdfText => ({ at: t.at, texts: t.texts, ...(typeof t.pages === 'number' && t.pages > 0 ? { pages: t.pages } : {}) }))
+  return { version: 1, studentId: typeof v.studentId === 'string' ? v.studentId : '', list: tidy(clean) }
 }
 
 function safeJson(text: string): unknown {

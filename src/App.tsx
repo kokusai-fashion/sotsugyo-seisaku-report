@@ -1507,11 +1507,13 @@ export default function App() {
             pdfCopy.onBuilt(pdf, editor.getSnapshot().report, errors)
             drivePdf.onBuilt(pdf)
             // お試し・原稿の写しを見ているときは覚えない
-            if (!apartMode) pdfTexts.onBuilt(editor.getSnapshot().report)
+            if (!apartMode) pdfTexts.onBuilt(editor.getSnapshot().report, pdf.pageCount)
           }}
           drivePdf={drivePdf.state}
           onReload={() => void reloadTool()}
           finalGate={finalGate}
+          // 直したところに色を付ける PDF の比べる元（お試し・原稿の写しでは使わない）
+          loadPdfTexts={apartMode ? undefined : pdfTexts.load}
           onClose={() => {
             setDialog(null)
             pdfCopy.onClosed()

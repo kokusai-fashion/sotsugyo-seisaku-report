@@ -37,6 +37,12 @@ describe('validateConfig', () => {
     expect(errors({ ...currentConfig, courses: [{ ...course, figureFrame: 'yes' as never }, ...currentConfig.courses.slice(1)] })).toEqual(['courses.0'])
   })
 
+  it('直したところの色（changeMarks: true）は公開できる。true・false 以外の値は形が正しくない（依頼者の選択 2026-12-15）', () => {
+    const course = currentConfig.courses[0]
+    expect(validateConfig({ ...currentConfig, courses: [{ ...course, changeMarks: true }, ...currentConfig.courses.slice(1)] })).toEqual([])
+    expect(errors({ ...currentConfig, courses: [{ ...course, changeMarks: 'yes' as never }, ...currentConfig.courses.slice(1)] })).toEqual(['courses.0'])
+  })
+
   it('大見出しを詰める（joinChapters: true）は公開できる。true・false 以外の値は形が正しくない（依頼者の選択 2026-12-10）', () => {
     const course = currentConfig.courses[0]
     expect(validateConfig({ ...currentConfig, courses: [{ ...course, joinChapters: true }, ...currentConfig.courses.slice(1)] })).toEqual([])

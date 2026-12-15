@@ -36,9 +36,12 @@ export function pdfSettings(): { dpi: number; quality: number } {
  * 紙面のページを PDF にする。title：ファイル名のもと（拡張子なし）。onPage：1ページできるたびに呼ぶ（縮小の絵を作る）。
  * signal でやめると、ページとページの間で止まる
  */
-export async function buildPdf(pages: HTMLElement[], options: { title: string; subject?: string; signal?: AbortSignal; onPage?: (page: CapturedPage) => void | Promise<void> }): Promise<BuiltPdf> {
-  const { title, subject, signal, onPage } = options
-  const result = await pagesToPdf(pages, { ...pdfSettings(), title, subject, signal, onPage })
+export async function buildPdf(
+  pages: HTMLElement[],
+  options: { title: string; subject?: string; signal?: AbortSignal; onPage?: (page: CapturedPage) => void | Promise<void>; decorate?: (clone: HTMLElement, page: HTMLElement) => void },
+): Promise<BuiltPdf> {
+  const { title, subject, signal, onPage, decorate } = options
+  const result = await pagesToPdf(pages, { ...pdfSettings(), title, subject, signal, onPage, decorate })
   // 描き直しても写真の所が無地のままだったら、エラーの記録に残す（Safari で写真が抜けた：届いた声 1213-001。実際の端末で起きているかを見るため）
   if (result.blankPhotos.length) {
     reportProblem('PDF：写真の所が無地のまま（描き直しても写真が入らなかった）', result.blankPhotos.map((b) => `${b.page}ページ ${b.count}枚`).join('・'))

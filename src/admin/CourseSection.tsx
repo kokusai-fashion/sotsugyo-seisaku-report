@@ -33,6 +33,8 @@ const NOTICE_EXAMPLE = '例：夏休み明けの初回授業時に、第1回目�
 const FRAME_HINT = '本文の図の写真に、細い線の枠が付きます。学生は、図ごとに枠を外せます（作品写真のページと、表の中の写真には付きません）'
 /** 大見出しを詰めるの説明（mockups/v140 の言葉を、はじめから詰める形に合わせて直した：依頼者 2026-12-10） */
 const JOIN_HINT = '入れると、大見出し（Ⅱ．から）を、前の章のすぐ後に上を2行あけて続けます（空いたところを詰めて、ページを減らせます）。学生は、大見出しごとに「次のページへ」で新しいページから始められます'
+/** 直したところの色の説明（mockups/v144 の言葉） */
+const MARKS_HINT = '学生が PDF を作るときに選ぶと、前に作った PDF から直したところが赤い字と下線になります（確かめ用の PDF だけ。提出用の PDF と原稿には付きません）'
 const BLANK_ROWS_HINT = '空のままの表の行を、セルフチェックで「空いている所」に数えません（ひな形で表の枠を用意するときに）'
 /**
  * 先生の許可の説明（mockups/v103 の言葉。点検表の列の名前だけ、今の点検表に合わせて「抄録許可」にした：
@@ -337,6 +339,13 @@ function CourseItem({
             <label className="toggle-label" data-on="使う" data-off="使わない">
               <input id={`c-${course.id}-join`} type="checkbox" role="switch" checked={course.joinChapters === true} onChange={(e) => onChange({ ...course, joinChapters: e.target.checked || undefined })} />
               大見出しを前のページに続ける
+            </label>
+          </Row>
+          {/* 直したところの色（コースごと。管理者もそのコースの先生も切り替えられる：依頼者の選択 2026-12-15 mockups/v144） */}
+          <Row label="直したところの色" htmlFor={`c-${course.id}-marks`} hint={MARKS_HINT} changed={changed('changeMarks')} icon={AdminIcon.marks} tone="t-subtitle">
+            <label className="toggle-label" data-on="使う" data-off="使わない">
+              <input id={`c-${course.id}-marks`} type="checkbox" role="switch" checked={course.changeMarks === true} onChange={(e) => onChange({ ...course, changeMarks: e.target.checked || undefined })} />
+              学生が、直したところに色を付けた PDF を作れる
             </label>
           </Row>
           {/* 先生の許可（コースごと。管理者もそのコースの先生も切り替えられる：依頼者の選択 2026-11-04。mockups/v103 ①） */}

@@ -236,6 +236,10 @@ function saveTeacherEdits(year, edits, expectedUpdatedAt) {
     if (edits.joins && typeof edits.joins === 'object' && Object.keys(edits.joins).length) {
       done.push('大見出しを詰めるを保存（' + applyJoins_(config, edits.joins).join('・') + '）')
     }
+    // 直したところの色（先生も切り替えられる：依頼者の選択 2026-12-15 mockups/v144）
+    if (edits.marks && typeof edits.marks === 'object' && Object.keys(edits.marks).length) {
+      done.push('直したところの色を保存（' + applyMarks_(config, edits.marks).join('・') + '）')
+    }
     if (edits.words !== undefined && edits.words !== null) {
       config.wordChecks = cleanWords_(edits.words)
       done.push('書き間違えやすい語を保存（' + config.wordChecks.length + '語）')
@@ -352,6 +356,23 @@ function applyJoins_(config, joins) {
     if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の大見出しを詰めるの設定が正しくありません')
     if (on) course.joinChapters = true
     else delete course.joinChapters
+    names.push(course.name)
+  })
+  return names
+}
+
+/**
+ * 指定したコースの「直したところの色」を書き換える（値は「使う」なら true。使わないなら項目ごと消す。src/admin/serverRules.ts の applyMarks と同じ。
+ * 依頼者の選択 2026-12-15 mockups/v144）。書き換えたコースの名前を返す
+ */
+function applyMarks_(config, marks) {
+  const names = []
+  config.courses.forEach((course) => {
+    if (!Object.prototype.hasOwnProperty.call(marks, course.id)) return
+    const on = marks[course.id]
+    if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の直したところの色の設定が正しくありません')
+    if (on) course.changeMarks = true
+    else delete course.changeMarks
     names.push(course.name)
   })
   return names
@@ -973,6 +994,7 @@ function checkConfig_(config) {
     if (course.noSubtitle !== undefined && typeof course.noSubtitle !== 'boolean') throw new Error('「' + name + '」のサブタイトルを使うかの設定が正しくありません')
     if (course.figureFrame !== undefined && typeof course.figureFrame !== 'boolean') throw new Error('「' + name + '」の図の枠の設定が正しくありません')
     if (course.joinChapters !== undefined && typeof course.joinChapters !== 'boolean') throw new Error('「' + name + '」の大見出しを詰めるの設定が正しくありません')
+    if (course.changeMarks !== undefined && typeof course.changeMarks !== 'boolean') throw new Error('「' + name + '」の直したところの色の設定が正しくありません')
     if (course.permission !== undefined && course.permission !== null) checkPermission_(course.permission, name)
     if (course.groups !== undefined && course.groups !== null) checkGroups_(course.groups, name)
     if ((course.checkById !== undefined && typeof course.checkById !== 'boolean') || (course.checkOneColumn !== undefined && typeof course.checkOneColumn !== 'boolean')) {
@@ -2650,7 +2672,7 @@ function requireCourseAccess_(user, courseId) {
 function requireOwnCourseEdits_(user, edits) {
   const m = memberOf_(user)
   if (!m || m.role === ROLE_ADMIN || !m.courseId) return
-  ;['templates', 'notices', 'permissions', 'subtitles', 'frames', 'joins', 'sheets'].forEach((key) => {
+  ;['templates', 'notices', 'permissions', 'subtitles', 'frames', 'joins', 'marks', 'sheets'].forEach((key) => {
     const part = edits && edits[key]
     if (!part || typeof part !== 'object') return
     Object.keys(part).forEach((id) => {

@@ -1,7 +1,7 @@
 import { addCheckMarks, CHECK_MARK_TEXT, TRIAL_MARK_TEXT } from '../pdf/checkMark'
 import type { FinalGate } from '../drive/checkStatus'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { YearConfig } from '../config'
+import { usesChangeMarks, type YearConfig } from '../config'
 import { countOf, exportNote, type ProgressRow } from '../checker/progress'
 import type { ReportFinding } from '../checker/reportChecks'
 import { deviceName } from '../drive/device'
@@ -11,6 +11,8 @@ import { chapterNotStarted } from '../editor/reportOps'
 import { chapterLabel } from '../layout/bodyHtml'
 import { skippedPages } from '../pdf/exportPages'
 import { chosenText, describePages, parsePageChoice, type ChosenPages } from '../pdf/pageChoice'
+import { drawMarks, findChanges, markedPages, planMarks } from '../pdf/changeMarks'
+import type { PdfText } from '../pdf/pdfTexts'
 import { Spinner } from './Busy'
 import { checkSummary, goToTarget, pdfErrorsOfFixes } from './checkSummary'
 import { Modal } from './dialogs'
@@ -19,6 +21,18 @@ import { AREA_LABELS } from './labels'
 import type { PdfErrors } from '../drive/pdfCopy'
 import type { DrivePdfState } from './useDrivePdf'
 import { Keep } from './keepPhrases'
+
+/** 前に PDF を作った日（「12月10日」）と、日時（「12月10日 14:20」） */
+const dayLabel = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getMonth() + 1}月${d.getDate()}日`
+}
+const dateTimeLabel = (iso: string) => {
+  const d = new Date(iso)
+  return `${dayLabel(iso)} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+/** ページの短い名前を、窓に出す形に（「本文1・5ページ」→「本文 1・5ページ」、「本文1-2ページ」→「本文 1〜2ページ」） */
+const shortPages = (tag: string) => tag.replace(/(本文|参考文献)(\d)/g, '$1 $2').replace(/(\d)-(\d)/g, '$1〜$2')
 
 /** 保存の画面が開くのを待つ長さ（これを過ぎたら「保存しました」にする。保存の画面を出さずに「ダウンロード」へ保存するブラウザのため） */
 const SAVE_WAIT_MS = 4000
@@ -150,8 +164,8 @@ function Thumbs({ urls, total, labels }: { urls: string[]; total: number; labels
 type Phase =
   | { kind: 'start' }
   | { kind: 'build'; total: number }
-  // partial：ページを選んで作った確かめ用の PDF（すべてのページのときは null）
-  | { kind: 'done'; pdf: BuiltPdf; saved: '' | 'shared' | 'fallback'; partial: ChosenPages | null }
+  // partial：ページを選んで作った確かめ用の PDF（すべてのページのときは null）。colored：直したところに色を付けた確かめ用の PDF の、比べる元の日（付けないときは null）
+  | { kind: 'done'; pdf: BuiltPdf; saved: '' | 'shared' | 'fallback'; partial: ChosenPages | null; colored: string | null }
   | { kind: 'error'; message: string }
 
 interface Props {
@@ -169,6 +183,11 @@ interface Props {
   onReload?: () => void
   /** 最終提出の許可（先生の許可を使うコース。drive/checkStatus.ts の finalGateOf。なければ今のまま） */
   finalGate?: FinalGate
+  /**
+   * 前に「すべてのページ」で作った PDF のときの文（新しい順。app/usePdfTexts.ts の load）。直したところに色を付ける PDF の比べる元。
+   * コースのスイッチ（直したところの色）が入っているときだけ使う。お試し・原稿の写しでは渡さない
+   */
+  loadPdfTexts?: (studentId: string) => Promise<PdfText[]>
 }
 
 /**
@@ -278,7 +297,7 @@ function NotYetList({ rows, editor, onClose }: { rows: ProgressRow[]; editor: Re
   )
 }
 
-export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, drivePdf = null, onReload, finalGate = { kind: 'off' } }: Props) {
+export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, drivePdf = null, onReload, finalGate = { kind: 'off' }, loadPdfTexts }: Props) {
   // 残っている直すところ（書いた文の間違い。要確認も含む）と、まだのところ（まだの行。抄録の「先生の許可のあと」は数えない）。右の欄と同じ分け方
   const { rows, fixes } = checkSummary(snap, config)
   const notYet = rows.filter((r) => r.state === 'todo')
@@ -306,7 +325,7 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
   const pdfTitle = finalGate.kind === 'before' ? `${editor.pdfTitle}_点検用` : editor.pdfTitle
 
   // ---- PDF にするページ（依頼者の選択 2026-12-15 mockups/v143 案D：すべて・いま開いているページだけ・ページを指定。pdf/pageChoice.ts） ----
-  const [choice, setChoice] = useState<'all' | 'here' | 'some'>('all')
+  const [choice, setChoice] = useState<'all' | 'here' | 'some' | 'changed'>('all')
   const [pagesText, setPagesText] = useState('')
   const pagesInput = useRef<HTMLInputElement>(null)
   // 紙面のページの種類と、PDF に入らないページ（写真のない作品写真・書き始める前の抄録）。窓を開いている間は変わらない
@@ -324,10 +343,50 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
     return kind && kind !== 'unknown' && !pageSet.skipped.has(snap.page) ? describePages([snap.page], pageSet.kinds) : null
   }, [pageSet, snap.page])
   const some = parsePageChoice(pagesText, pageSet.kinds, pageSet.skipped)
+
+  // ---- 直したところに色を付ける（コースのスイッチが入っているときだけ。依頼者の選択 2026-12-15 mockups/v144 ② イ。pdf/changeMarks.ts） ----
+  const marksAllowed = !!loadPdfTexts && usesChangeMarks(config, snap.report.basicInfo.courseId)
+  const [color, setColor] = useState(false)
+  /** 比べる元にできる、前に作った PDF（読んでいる間は null） */
+  const [sources, setSources] = useState<PdfText[] | null>(null)
+  const [fromAt, setFromAt] = useState('')
+  useEffect(() => {
+    if (!marksAllowed || !loadPdfTexts) return
+    let live = true
+    loadPdfTexts(snap.report.basicInfo.studentId).then(
+      (list) => {
+        if (!live) return
+        setSources(list)
+        setFromAt(list[0]?.at ?? '')
+      },
+      () => live && setSources([]),
+    )
+    return () => {
+      live = false
+    }
+    // 窓を開いたときに1回
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marksAllowed])
+  /** 比べる元（色を付けないときは null） */
+  const source = color ? (sources?.find((s) => s.at === fromAt) ?? null) : null
+  // 画面の紙面で、色の付くページと、直したところの数（窓の「→ …」と「直したページだけ」に）
+  const screenMarks = useMemo(() => {
+    if (!source) return null
+    const pages = editor.pageElements()
+    const plan = planMarks(pages, findChanges(source, snap.report))
+    const indices = markedPages(pages, plan).filter((i) => !pageSet.skipped.has(i))
+    return { count: indices.length ? plan.count : 0, pages: indices.length ? describePages(indices, pageSet.kinds) : null }
+  }, [source, editor, snap.report, pageSet])
+
   /** ページを選んで作る確かめ用の PDF のページ（すべてのページのときは null） */
-  const partial = choice === 'here' ? here : choice === 'some' && some.ok ? some.pages : null
-  const canStart = choice === 'all' || partial !== null
-  const fileName = partial ? `${editor.pdfTitle}_${partial.tag}.pdf` : `${pdfTitle}.pdf`
+  const partial = choice === 'here' ? here : choice === 'some' && some.ok ? some.pages : choice === 'changed' ? (screenMarks?.pages ?? null) : null
+  // 色を付けるときは、直したところがあること
+  const canStart = (choice === 'all' || partial !== null) && (!color || (!!screenMarks && screenMarks.count > 0))
+  /** 比べる元の日（色を付けないときは null） */
+  const colored = source ? dayLabel(source.at) : null
+  // 色を付けた PDF は「_直したところ_12月10日から」（ページを選んだときは、その前にページの名前。直したページだけのときは付けない）
+  const baseName = colored ? `${editor.pdfTitle}${partial && choice !== 'changed' ? `_${partial.tag}` : ''}_直したところ_${colored}から` : partial ? `${editor.pdfTitle}_${partial.tag}` : pdfTitle
+  const fileName = `${baseName}.pdf`
   /** できたページの小さな絵の名前（ページを選んで作ったとき：「本文 3」「目次」） */
   const thumbLabels = (chosen: ChosenPages | null) => chosen?.indices.map((i) => describePages([i], pageSet.kinds).label.replace(/ページ$/, ''))
 
@@ -410,8 +469,11 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
     setTimeout(() => window.print(), 50)
   }
 
-  /** PDF を作る。できたら、パソコン・Android はそのまま保存する。chosen：ページを選んで作る（確かめ用。控え・自分のドライブには置かない） */
-  const build = async (chosen: ChosenPages | null) => {
+  /**
+   * PDF を作る。できたら、パソコン・Android はそのまま保存する。chosen：ページを選んで作る（確かめ用。控え・自分のドライブには置かない）。
+   * from：直したところに色を付ける比べる元（確かめ用。控え・自分のドライブには置かず、作ったときの文も覚えない）。name：ファイルの名前（.pdf の前）
+   */
+  const build = async (chosen: ChosenPages | null, from: PdfText | null, name: string) => {
     abort.current?.abort()
     const controller = new AbortController()
     abort.current = controller
@@ -426,8 +488,11 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
       // ページを選んだときは、画面の紙面のそのページ（番号は画面と同じ。まだ何も書いていない章も組み直さない）
       const exported = chosen ? { pages: editor.pageElements().filter((_, i) => chosen.indices.includes(i)), release: () => {} } : await editor.pdfPages()
       const pages = exported.pages
-      // 許可の前は、全ページの右上に「点検用」の印を置いてから撮る（撮り終えたら外す）。ページを選んだ PDF は「確かめ用」の印だけ
-      const unmark = chosen ? addCheckMarks(pages, TRIAL_MARK_TEXT) : finalGate.kind === 'before' ? addCheckMarks(pages) : () => {}
+      // 直したところの色：組んだ紙面の全部のページで位置を決めて（段落がページをまたぐため）、撮るページの複製にだけ付ける
+      const trial = !!chosen || !!from
+      const plan = from ? planMarks(chosen ? editor.pageElements() : pages, findChanges(from, editor.getSnapshot().report)) : null
+      // 許可の前は、全ページの右上に「点検用」の印を置いてから撮る（撮り終えたら外す）。確かめ用の PDF は「確かめ用」の印だけ（色を付けたときは、比べる元の日も）
+      const unmark = trial ? addCheckMarks(pages, from ? `${TRIAL_MARK_TEXT}　${dayLabel(from.at)}からの直し` : TRIAL_MARK_TEXT) : finalGate.kind === 'before' ? addCheckMarks(pages) : () => {}
       release = () => {
         unmark()
         exported.release()
@@ -435,10 +500,11 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
       if (controller.signal.aborted) return
       setPhase({ kind: 'build', total: pages.filter((p) => !p.classList.contains('print-skip')).length })
       const pdf = await buildPdf(pages, {
-        title: chosen ? `${editor.pdfTitle}_${chosen.tag}` : pdfTitle,
+        title: name,
         // 許可のあとの提出用の PDF は、ファイルの情報に許可を残す（日付・先生）
-        subject: finalGate.kind === 'granted' && !chosen ? `最終提出の許可：${finalGate.by || 'あり'}` : undefined,
+        subject: finalGate.kind === 'granted' && !trial ? `最終提出の許可：${finalGate.by || 'あり'}` : undefined,
         signal: controller.signal,
+        decorate: plan ? (clone, page) => drawMarks(clone, plan.pages.get(page)) : undefined,
         onPage: async ({ canvas }) => {
           const url = await thumbnail(canvas)
           // 絵を縮めている間に「やめる」・窓を閉じたときは、すぐ解放する（次に作るときの絵に混ざらないように）
@@ -452,10 +518,10 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
       })
       pdfUrls.current.push(pdf.url)
       if (controller.signal.aborted) return
-      setPhase({ kind: 'done', pdf, saved: '', partial: chosen })
+      setPhase({ kind: 'done', pdf, saved: '', partial: chosen, colored: from ? dayLabel(from.at) : null })
       if (mode === 'download') save(pdf)
-      // 保存を始めてから、先生のフォルダへの控えを送り、自分のドライブにも置く（後ろで。保存・共有を待たせない）。ページを選んだ確かめ用の PDF は送らない
-      if (!chosen) onBuilt?.(pdf, errors)
+      // 保存を始めてから、先生のフォルダへの控えを送り、自分のドライブにも置く（後ろで。保存・共有を待たせない）。確かめ用の PDF は送らない
+      if (!trial) onBuilt?.(pdf, errors)
     } catch (e) {
       // 「やめる」で止めたときは、最初の画面に戻っている
       if (controller.signal.aborted) return
@@ -468,8 +534,8 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
   /** 「PDF を保存する（作る）」・「もう一度作る」を押したとき */
   const start = () => {
     if (!canStart) return
-    if (!partial) onStart?.()
-    void build(partial)
+    if (!partial && !source) onStart?.()
+    void build(partial, source, baseName)
   }
 
   /** 「やめる」：ページとページの間で止めて、最初の画面に戻る */
@@ -483,7 +549,7 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
   /** iPhone・iPad の「保存する」：共有の画面を開く（押した直後に開く。やめたときは、もう一度押せる） */
   const share = async (pdf: BuiltPdf) => {
     const result = await sharePdf(pdf)
-    if (result !== 'cancelled') setPhase((p) => ({ kind: 'done', pdf, saved: result, partial: p.kind === 'done' ? p.partial : null }))
+    if (result !== 'cancelled') setPhase((p) => ({ kind: 'done', pdf, saved: result, partial: p.kind === 'done' ? p.partial : null, colored: p.kind === 'done' ? p.colored : null }))
   }
 
   // 段階（作っている・できた・作れなかった）ごとに窓を作り直す（key）：開いた窓の最初のボタンに移り、Tab で外に出ないように
@@ -517,7 +583,8 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
 
   // ---- できた ----
   if (phase.kind === 'done') {
-    const { pdf, saved, partial: made } = phase
+    const { pdf, saved, partial: made, colored: madeColored } = phase
+    const trialMade = !!made || !!madeColored
     const size = `${pdf.pageCount}ページ・${sizeText(pdf.blob.size)}`
     // 直すところ・まだのところが残ったまま保存した：提出用ではないことを知らせる（前は何も言わず、提出用と見分けられなかった：
     // 学生の試し 2026-10-29。依頼者の選択 mockups/v74 ① 案A。透かしは付けない）
@@ -525,13 +592,20 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
     const leftNote = [fixes.length > 0 ? `直すところが${countOf(fixes.length)}` : '', notYet.length > 0 ? `まだのところが${countOf(notYet.length)}` : ''].filter(Boolean).join('・')
     // 保存したあとにだけ出す（iPhone は「保存する」を押す前から、パソコンは「保存の画面を開いています…」の間から出ていた）
     // ページを選んで作った確かめ用の PDF には出さない（代わりに「確かめ用の PDF です」：madeNote）
-    const leftWarn = !made && leftNote && (mode === 'share' ? saved === 'shared' || saved === 'fallback' : !waiting) ? (
+    const leftWarn = !trialMade && leftNote && (mode === 'share' ? saved === 'shared' || saved === 'fallback' : !waiting) ? (
       <p className="pdf-left-warn" role="note">
         <b>{leftNote}残ったまま保存しました。</b>
         提出するときは、直してから、もう一度保存します。
       </p>
     ) : null
-    const madeNote = made ? (
+    const madeNote = madeColored ? (
+      <p className="note pdf-partial-note">
+        <b>
+          <Keep text={`${madeColored}からの直したところに、色を付けた確かめ用の PDF です。`} />
+        </b>
+        提出するときは、色を付けずに「すべてのページ」で作ります。
+      </p>
+    ) : made ? (
       <p className="note pdf-partial-note">
         <b>
           <Keep text={`${made.label}だけの、確かめ用の PDF です。`} />
@@ -557,7 +631,7 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
               }
             />
           </p>
-          {!made && <DriveLine state={drivePdf} />}
+          {!trialMade && <DriveLine state={drivePdf} />}
           {/* 保存したあとは「閉じる」を濃くする（濃いボタンが「もう一度保存する」のままで、まだ保存していないように見えた：学生の試し 2026-10-29） */}
           <button className={saved ? 'pdf-save' : 'primary pdf-save'} data-autofocus={saved ? undefined : true} onClick={() => void share(pdf)}>
             {Icon.share}
@@ -595,7 +669,7 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
         <Thumbs urls={thumbs} total={pdf.pageCount} labels={thumbLabels(made)} />
         {madeNote}
         <p className="lead">{waiting ? '数秒かかることがあります' : '開いて、ページの数と写真を確かめてください。'}</p>
-        {!waiting && !made && <DriveLine state={drivePdf} />}
+        {!waiting && !trialMade && <DriveLine state={drivePdf} />}
         <div className="row-buttons">
           <button className="link pdf-fallback" onClick={() => save(pdf)}>
             保存されていないときは、もう一度保存
@@ -757,10 +831,88 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
             )}
           </span>
         </div>
+        {/* 直したページだけ（色を付けるとき。依頼者の選択 2026-12-15 mockups/v144） */}
+        {color && screenMarks?.pages && (
+          <label className="pdf-page-opt">
+            <input type="radio" name="pdf-pages" value="changed" checked={choice === 'changed'} onChange={() => setChoice('changed')} />
+            <span>
+              <b>
+                直したページだけ<span className="nb">（{shortPages(screenMarks.pages.tag)}）</span>
+              </b>
+              <small>
+                <span className="nb">色の付くページだけ。</span>
+                <span className="nb">印刷する紙が少なくて済みます</span>
+              </small>
+            </span>
+          </label>
+        )}
       </fieldset>
+      {marksAllowed && (
+        <div className={`pdf-marks${color ? ' on' : ''}`}>
+          <label className="pdf-marks-check">
+            <input
+              type="checkbox"
+              checked={color}
+              disabled={!sources?.length}
+              onChange={(e) => {
+                setColor(e.target.checked)
+                if (!e.target.checked && choice === 'changed') setChoice('all')
+              }}
+            />
+            <b>
+              直したところに<span className="red">色</span>を付ける
+            </b>
+          </label>
+          <div className="in">
+            {sources === null ? (
+              <small>前に作った PDF を探しています…</small>
+            ) : sources.length === 0 ? (
+              <small>
+                <span className="nb">「すべてのページ」で PDF を作ると、</span>
+                <span className="nb">次から、その PDF と比べて</span>
+                <span className="nb">色を付けられます</span>
+              </small>
+            ) : (
+              <small>
+                <span className="nb">先生に見せるときに。</span>
+                <span className="nb">色が付くのはこの PDF だけで、</span>
+                <span className="nb">原稿には付きません</span>
+              </small>
+            )}
+            {color && sources && sources.length > 0 && (
+              <>
+                <label className="pdf-marks-from">
+                  <span>比べる元（前に作った PDF）：</span>
+                  <select value={fromAt} onChange={(e) => setFromAt(e.target.value)}>
+                    {sources.map((s) => (
+                      <option key={s.at} value={s.at}>
+                        {dateTimeLabel(s.at)}
+                        {s.pages ? `（${s.pages}ページ）` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className={`pdf-pages-got${screenMarks?.count ? '' : ' ng'}`} aria-live="polite">
+                  {screenMarks?.count && screenMarks.pages ? (
+                    <>
+                      → <span className="nb">{screenMarks.pages.label}に、</span>
+                      <span className="nb">直したところが {screenMarks.count}か所</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="nb">{fromAt ? dateTimeLabel(fromAt) : ''} のあと、</span>
+                      <span className="nb">直したところはありません</span>
+                    </>
+                  )}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       <FileBox
         fileName={fileName}
-        note={partial ? `確かめ用です。${mode === 'share' ? 'できたら「保存する」を押します' : '「ダウンロード」のフォルダに保存します'}` : mode === 'share' ? 'できたら「保存する」を押し、「"ファイル"に保存」を選びます' : '「ダウンロード」のフォルダに保存します'}
+        note={partial || source ? `確かめ用です。${mode === 'share' ? 'できたら「保存する」を押します' : '「ダウンロード」のフォルダに保存します'}` : mode === 'share' ? 'できたら「保存する」を押し、「"ファイル"に保存」を選びます' : '「ダウンロード」のフォルダに保存します'}
       />
       {printOpen && (
         <div className="pdf-print-box">

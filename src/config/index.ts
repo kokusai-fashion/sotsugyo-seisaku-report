@@ -28,6 +28,11 @@ export function usesChapterJoin(config: YearConfig, courseId: string): boolean {
   return findCourse(config, courseId)?.joinChapters === true
 }
 
+/** そのコースで、学生が直したところに色を付けた確かめ用の PDF を作れるか（依頼者の選択 2026-12-15 mockups/v144）。コースがまだ決まっていないときは作れない */
+export function usesChangeMarks(config: YearConfig, courseId: string): boolean {
+  return findCourse(config, courseId)?.changeMarks === true
+}
+
 /** そのコースの所属の名前（先生が登録した順。空の名前は除く。所属を使わないコース・コースがまだ決まっていないときは []） */
 export function courseGroups(config: YearConfig, courseId: string): string[] {
   const groups = findCourse(config, courseId)?.groups

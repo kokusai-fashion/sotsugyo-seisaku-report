@@ -17,6 +17,7 @@ const modules = import.meta.glob([
   './pdf/exportPdf.ts',
   './pdf/pagesToPdf.ts',
   './pdf/pdfTexts.ts',
+  './pdf/changeMarks.ts',
   './template/convert.ts',
 ])
 

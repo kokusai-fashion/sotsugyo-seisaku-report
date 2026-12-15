@@ -181,6 +181,23 @@ export function applyJoins(config: YearConfig, joins: Record<string, unknown>): 
 }
 
 /**
+ * 指定したコースの「直したところの色」を書き換える（Code.js の applyMarks_。値は「使う」なら true。使わないなら項目ごと消す。
+ * 依頼者の選択 2026-12-15 mockups/v144）。書き換えたコースの名前を返す
+ */
+export function applyMarks(config: YearConfig, marks: Record<string, unknown>): string[] {
+  const names: string[] = []
+  config.courses.forEach((course) => {
+    if (!Object.prototype.hasOwnProperty.call(marks, course.id)) return
+    const on = marks[course.id]
+    if (typeof on !== 'boolean') throw new Error('「' + course.name + '」の直したところの色の設定が正しくありません')
+    if (on) course.changeMarks = true
+    else delete course.changeMarks
+    names.push(course.name)
+  })
+  return names
+}
+
+/**
  * 指定したコースの「サブタイトルを使うか」を書き換える（Code.js の applySubtitles_。値は「使わない」なら true。使うなら項目ごと消す）。
  * 書き換えたコースの名前を返す
  */
@@ -268,6 +285,7 @@ export function checkConfig(config: unknown): void {
     if (course.noSubtitle !== undefined && typeof course.noSubtitle !== 'boolean') throw new Error('「' + name + '」のサブタイトルを使うかの設定が正しくありません')
     if (course.figureFrame !== undefined && typeof course.figureFrame !== 'boolean') throw new Error('「' + name + '」の図の枠の設定が正しくありません')
     if (course.joinChapters !== undefined && typeof course.joinChapters !== 'boolean') throw new Error('「' + name + '」の大見出しを詰めるの設定が正しくありません')
+    if (course.changeMarks !== undefined && typeof course.changeMarks !== 'boolean') throw new Error('「' + name + '」の直したところの色の設定が正しくありません')
     if (course.permission !== undefined && course.permission !== null) checkPermission(course.permission, name)
     if (course.groups !== undefined && course.groups !== null) checkGroups(course.groups, name)
     if ((course.checkById !== undefined && typeof course.checkById !== 'boolean') || (course.checkOneColumn !== undefined && typeof course.checkOneColumn !== 'boolean')) {

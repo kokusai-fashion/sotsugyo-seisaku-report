@@ -29,6 +29,11 @@ export interface PagesToPdfOptions {
   onPage?: (page: CapturedPage) => void | Promise<void>
   /** やめる（ページとページの間で止める。止めたら、signal の理由を投げる） */
   signal?: AbortSignal
+  /**
+   * 撮る前に、ページの複製に書き足す（clone：置いて組み上がった複製。page：もとのページ）。
+   * 直したところの色と印（pdf/changeMarks.ts の drawMarks）を、画面の紙面を変えずに、PDF にだけ付ける
+   */
+  decorate?: (clone: HTMLElement, page: HTMLElement) => void
 }
 
 export interface CapturedPage {
@@ -376,7 +381,7 @@ async function assemble(jpegs: Blob[], title: string, subject?: string): Promise
  * .print-skip の付いたページは入れない。ページは文書の中に置いたまま渡すこと（表示していなくてもよい）
  */
 export async function pagesToPdf(pages: HTMLElement[], options: PagesToPdfOptions = {}): Promise<PagesToPdfResult> {
-  const { dpi = DEFAULT_DPI, quality = DEFAULT_QUALITY, title = '', subject, onPage, signal } = options
+  const { dpi = DEFAULT_DPI, quality = DEFAULT_QUALITY, title = '', subject, onPage, signal, decorate } = options
   const started = performance.now()
   // 部品を先に読み込んでおく（読み込みの時間を、画像にする時間と分けて測る）
   await Promise.all([import('modern-screenshot'), import('jspdf')])
@@ -404,6 +409,7 @@ export async function pagesToPdf(pages: HTMLElement[], options: PagesToPdfOption
       const { width, height } = clone.getBoundingClientRect()
       await imagesReady(clone)
       keepSingleLines(clone)
+      decorate?.(clone, page)
       const fontsStarted = performance.now()
       steps.clone += fontsStarted - pageStarted
       const fontCss = await fonts.css(pickFontFiles(fontFiles, collectUsedText(clone)))

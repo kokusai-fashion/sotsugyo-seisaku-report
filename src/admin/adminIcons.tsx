@@ -60,6 +60,8 @@ export const AdminIcon = {
   frame: svg(<rect x="5" y="5" width="14" height="14" rx="0.5" />),
   /** 大見出しを詰める（上の線へ向かう矢印。mockups/v140） */
   joinUp: svg(<path d="M5.5 4.5h13M12 20V8.5M7.5 13l4.5-4.5 4.5 4.5" />),
+  /** 直したところの色（字の下の線と、書き直すペン。mockups/v144） */
+  marks: svg(<path d="M4.5 19.5h9M14 15.5l5.5-5.5-2.5-2.5-5.5 5.5-.5 3z" />),
   /** サブタイトル（字の T） */
   subtitle: svg(<path d="M5 6.5h14M12 6.5V19M8.5 19h7" />),
   // ほかの区切りの絵（mockups/v114 案C を広げた：依頼者の選択 2026-11-05）

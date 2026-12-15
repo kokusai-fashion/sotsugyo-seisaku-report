@@ -1137,6 +1137,9 @@ describe('管理ページ（admin-project）', () => {
       // 大見出しを詰める（依頼者の選択 2026-12-10 mockups/v140）
       { ...initialConfig, courses: [{ ...course, joinChapters: true }] },
       { ...initialConfig, courses: [{ ...course, joinChapters: 'yes' }] },
+      // 直したところの色（依頼者の選択 2026-12-15 mockups/v144）
+      { ...initialConfig, courses: [{ ...course, changeMarks: true }] },
+      { ...initialConfig, courses: [{ ...course, changeMarks: 'yes' }] },
       // 標準のひな形（管理者が詳細設定で直す：mockups/v116 案B）
       { ...initialConfig, standardTemplate: [{ type: 'chapter', title: '概要' }, { type: 'paragraph', hint: '概要を書く' }] },
       { ...initialConfig, standardTemplate: [{ type: 'chapter', title: '' }] },
@@ -2535,6 +2538,20 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     expect(() => admin().saveTeacherEdits(2026, { joins: { [FILM.id]: 'yes' } })).toThrow('「映画・舞台衣装デザイナー」の大見出しを詰めるの設定が正しくありません')
     admin().setMyProfile('梶田　貴子', FILM.id)
     expect(() => admin().saveTeacherEdits(2026, { joins: { 'other-course': true } })).toThrow('担当のコースだけを直せます')
+  })
+
+  it('直したところの色は、先生も保存できる（変更履歴に残す）。使わないに戻すと項目ごと消す。true・false 以外は保存しない。担当のコースだけ（依頼者の選択 2026-12-15）', () => {
+    admin().setup()
+    admin().addMember('sensei@example.ac.jp', '先生', '')
+    user = 'sensei@example.ac.jp'
+    const saved = admin().saveTeacherEdits(2026, { marks: { [FILM.id]: true, 'no-such': true } })
+    expect(saved.years[0].config.courses[0].changeMarks).toBe(true)
+    expect(admin().getHistory(2026)[0].action).toBe('直したところの色を保存（映画・舞台衣装デザイナー）')
+    const off = admin().saveTeacherEdits(2026, { marks: { [FILM.id]: false } })
+    expect('changeMarks' in off.years[0].config.courses[0]).toBe(false)
+    expect(() => admin().saveTeacherEdits(2026, { marks: { [FILM.id]: 'yes' } })).toThrow('「映画・舞台衣装デザイナー」の直したところの色の設定が正しくありません')
+    admin().setMyProfile('梶田　貴子', FILM.id)
+    expect(() => admin().saveTeacherEdits(2026, { marks: { 'other-course': true } })).toThrow('担当のコースだけを直せます')
   })
 
   it('名字：最初の空白（半角・全角）の前。指導教員の欄の「、」「,」も分ける。✓ を入れた先生は、登録のメモにある指導教員の名字（なければアドレスの @ より前）', () => {

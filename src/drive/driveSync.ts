@@ -381,6 +381,26 @@ export class DriveSync {
     return run
   }
 
+  /**
+   * PDF を作ったときの文のファイルを読む（直したところに色を付ける PDF の、比べる元を選ぶとき。置いている途中なら、置き終えてから）。
+   * ないとき・読めないとき（PDF を置けないときと同じ：canSavePdf）は null。ログインの窓は出さない。ドライブのエラーは投げる（DriveError）
+   */
+  readPdfTexts(): Promise<string | null> {
+    const run = this.textsQueue.then(() => this.getPdfTexts())
+    this.textsQueue = run.catch(() => null)
+    return run
+  }
+
+  private async getPdfTexts(): Promise<string | null> {
+    if (!this.canSavePdf) return null
+    const token = await this.copyToken()
+    const link = this.link
+    if (!token || !link || !this.active) return null
+    if ((await getFileState(token, link.folderId)) === null) return null
+    const [placed] = (await listChildren(token, link.folderId)).filter((f) => f.appProperties?.kind === TEXTS_KIND)
+    return placed ? await (await readFile(token, placed.id)).text() : null
+  }
+
   private async putPdfTexts(update: (current: string | null) => string): Promise<string | null> {
     if (!this.canSavePdf) return null
     const token = await this.copyToken()
