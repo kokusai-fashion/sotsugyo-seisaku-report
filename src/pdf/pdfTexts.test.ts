@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { migrateReport } from '../model/migrate'
 import type { ParagraphBlock, Report } from '../model/types'
 import { DEV_TRIAL_SAMPLE } from '../trial/devSample'
-import { addPdfText, mergePdfTexts, parsePdfTexts, PDF_TEXTS_KEEP, textsOf, type PdfTexts } from './pdfTexts'
+import { addCopiedText, addPdfText, mergePdfTexts, parsePdfTexts, PDF_TEXTS_KEEP, sameDay, textsOf, type PdfTexts } from './pdfTexts'
 
 const sampleReport = () => migrateReport(JSON.parse(JSON.stringify(DEV_TRIAL_SAMPLE.report))) as Report
 /** 本文のはじめの段落 */
@@ -73,6 +73,33 @@ describe('PDF を作ったときの文（直したところに色を付ける PD
     expect(t!.list).toHaveLength(PDF_TEXTS_KEEP)
     expect(t!.list[0].at).toBe(day(PDF_TEXTS_KEEP + 2).toISOString())
     expect(t!.list.at(-1)!.at).toBe(day(3).toISOString())
+  })
+
+  it('次の提出が1か月ほどあとでも、前回の提出の分が残る（30日分。依頼者 2026-12-15）', () => {
+    expect(PDF_TEXTS_KEEP).toBeGreaterThanOrEqual(30)
+  })
+
+  it('先生のフォルダの原稿の写し（覚え始める前に作った PDF のときの原稿）を、その日時で足す。その日の分があれば、あとの方を残す。ほかの学生の分は捨てる', () => {
+    const r = sampleReport()
+    const before = edited(r, '前回の提出のときの文。')
+    // 覚えている分がないとき
+    const seeded = addCopiedText(null, before, day(1, 15).toISOString())
+    expect(seeded.list).toHaveLength(1)
+    expect(seeded.list[0].at).toBe(day(1, 15).toISOString())
+    expect(seeded.list[0].texts[firstParagraph(r).id]).toBe('前回の提出のときの文。')
+    expect(seeded.studentId).toBe(r.basicInfo.studentId.trim())
+    // 覚えている分（あとの日）に足す：新しい順
+    const mine = addPdfText(null, r, day(15))
+    const both = addCopiedText(mine, before, day(1, 15).toISOString())
+    expect(both.list.map((t) => t.at)).toEqual([day(15).toISOString(), day(1, 15).toISOString()])
+    // 同じ日：あとの方を残す
+    expect(addCopiedText(mine, before, day(15, 9).toISOString()).list).toEqual(mine.list)
+    expect(addCopiedText(mine, before, day(15, 11).toISOString()).list.map((t) => t.texts[firstParagraph(r).id])).toEqual(['前回の提出のときの文。'])
+    // ほかの学生の分は捨てる
+    const other = { version: 1 as const, studentId: 'ZZ9999', list: [{ at: day(10).toISOString(), texts: { a: 'x' } }] }
+    expect(addCopiedText(other, before, day(1).toISOString()).list).toHaveLength(1)
+    expect(sameDay(day(1, 1).toISOString(), day(1, 23).toISOString())).toBe(true)
+    expect(sameDay(day(1, 23).toISOString(), day(2, 1).toISOString())).toBe(false)
   })
 
   it('ほかの学生の分（学籍番号が違う）は捨てる。学籍番号を入れる前に作った分は、同じ学生の分として続ける', () => {

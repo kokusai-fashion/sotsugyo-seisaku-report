@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { courseGroups, currentConfig, findCourse, needsGroup, usesSubtitle, type YearConfig } from './config'
+import { courseGroups, currentConfig, findCourse, needsGroup, usesChangeMarks, usesSubtitle, type YearConfig } from './config'
 import { loadYearConfig, sameConfig, startConfigLoad, type ConfigSource } from './config/remote'
 import { ReportEditor, type EditorSnapshot } from './editor/reportEditor'
 import { DriveError, signInReady, whenSignInReady } from './drive/driveApi'
@@ -1169,6 +1169,15 @@ export default function App() {
       return pdfErrorsOfFixes(checkSummary(s, configRef.current).fixes)
     },
   )
+  // 先生のフォルダの原稿の写し（最後に「すべてのページ」で PDF を作ったときの原稿）を、比べる元に足しておく（依頼者 2026-12-15：
+  // 前回の提出と比べられるように。学生が次に PDF を作ると写しが新しくなるので、開いたときに先に受け取る）。
+  // 色を付けるスイッチの入ったコースだけ。お試し・原稿の写しでは使わない
+  const lastPdf = checkStatus.status?.pdf
+  const marksCourse = !!snap && usesChangeMarks(config, snap.report.basicInfo.courseId)
+  useEffect(() => {
+    const r = editor?.getSnapshot().report
+    if (!apartMode && marksCourse && lastPdf?.draft && r) pdfTexts.copyFromTeacher(r, lastPdf.at)
+  }, [editor, pdfTexts, marksCourse, lastPdf?.at, lastPdf?.draft])
   const myCourse = snap ? findCourse(config, snap.report.basicInfo.courseId) : undefined
   const finalGate = snap ? finalGateOf(myCourse, checkStatus.status, snap.report.updatedAt) : ({ kind: 'off' } as const)
   // 抄録の欄の案内（許可を待つ・許可が出た）を、紙面に伝える

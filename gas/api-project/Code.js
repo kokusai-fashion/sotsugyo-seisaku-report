@@ -34,6 +34,7 @@
  * - pdfCopy（前からある）：名簿にも、PDF の ID と日時と、残っていたエラーを書く
  * - pdfErrors：エラーの分からない前の PDF の、残っていたエラー（そのあと原稿を変えていないとき、ツールがあとから送る。依頼者の選択 2026-12-07）
  * - draftCopy：原稿の写しのない学生（2026-12-08 より前に PDF を作った）の、今の原稿の写し（ツールが開いたときに1回送る。依頼者の選択 2026-12-08）
+ * - myDraft：自分の原稿の写しを返す（直したところに色を付ける PDF の比べる元。文を覚え始める前の PDF＝前回の提出と比べるため。依頼者 2026-12-15）
  * どれも pdfCopy と同じログインの確かめ（学生のアカウントは、学籍番号がアカウントと同じであること）。
  * 教職員のアカウントで試したときは、学生の行を書き換えないよう「staff:アドレス」の行にする（点検表には載らない：依頼者の選択 2026-11-09。checkStatus は staff: true・許可を使わない形で返す）。
  * 点検表（コースごとのスプレッドシート）は、管理ページの仕掛け（gas/admin-project の syncCheckSheets）が名簿から作る。
@@ -183,10 +184,11 @@ function doPost(e) {
     else if (request.action === 'touchAfterFinal') body = touchAfterFinal_(request)
     else if (request.action === 'pdfErrors') body = pdfErrors_(request)
     else if (request.action === 'draftCopy') body = draftCopy_(request)
+    else if (request.action === 'myDraft') body = myDraft_(request)
     else body = { ok: false, error: '知らない操作です' }
   } catch (err) {
     // ドライブなどの思いがけないエラー：くわしいこと（フォルダの ID など）は返さず、ここの記録にだけ残す
-    const roster = ['register', 'checkStatus', 'touchAfterFinal', 'pdfErrors', 'draftCopy'].indexOf(request && request.action) >= 0
+    const roster = ['register', 'checkStatus', 'touchAfterFinal', 'pdfErrors', 'draftCopy', 'myDraft'].indexOf(request && request.action) >= 0
     console.error((roster ? '名簿・点検表を読み書きできませんでした：' : 'PDF の控えを保存できませんでした：') + String(err && err.message ? err.message : err))
     body = { ok: false, error: roster ? '名簿・点検表を読み書きできませんでした（スプレッドシートのエラー）' : 'PDF の控えを保存できませんでした（ドライブのエラー）' }
   }
@@ -1058,6 +1060,35 @@ function draftCopy_(request) {
     sheet.getRange(again.index, ROSTER.draftId + 1).setValue(text_(draftId))
     return { ok: true, saved: true }
   })
+}
+
+/**
+ * 学生のツールから届く（自分の原稿の写しを受け取る。直したところに色を付ける PDF の比べる元：依頼者 2026-12-15。
+ * 文を覚え始める前に作った PDF＝前回の提出と比べられるように）：{ action: 'myDraft', token, year, studentId }。
+ * 答え：{ ok: true, draft: 写しの JSON の文字（まだない・読めなければ null） }。本人の分だけ（名簿の行と、ファイルの印 draftKey の両方で確かめる）。
+ * PDF を作ったときの写しか、ツールを開いたときの写しかは、写しの中の kind で学生のツールが見分ける。教職員の試しは null
+ */
+function myDraft_(request) {
+  const year = String(request.year)
+  if (!/^\d{4}$/.test(year)) return { ok: false, error: '送られた内容の形が正しくありません' }
+  const who = signedIn_(request, year)
+  if (!who.ok) return who
+  if (who.staff) return { ok: true, draft: null }
+  const roster = SpreadsheetApp.openById(sheetId_()).getSheetByName(SHEET_ROSTER)
+  const found = roster ? rosterRow_(roster, year, who.key) : null
+  const cell = found ? found.values[ROSTER.draftId] : ''
+  const id = String(cell === undefined || cell === null ? '' : cell).trim()
+  if (!id || !/^[\w-]+$/.test(id)) return { ok: true, draft: null }
+  let text = ''
+  try {
+    const meta = Drive.Files.get(id, { fields: 'id,trashed,appProperties', supportsAllDrives: true })
+    if (!meta || meta.trashed || !meta.appProperties || meta.appProperties.draftKey !== year + ':' + who.key) return { ok: true, draft: null }
+    text = DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')
+  } catch (err) {
+    // 消された・動かされた：写しはないものとする
+    return { ok: true, draft: null }
+  }
+  return { ok: true, draft: validDraft_(text) ? text : null }
 }
 
 /**

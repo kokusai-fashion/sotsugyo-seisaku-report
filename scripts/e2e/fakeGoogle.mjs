@@ -13,7 +13,8 @@ export function fakeDrive(email = '00zz901@bunka-wu.ac.jp') {
   // gisFail：Google のログインの部品（gsi/client）を、はじめのこの回数だけ読み込めなかったことにする。gisDelay：部品を返すのを、わざと遅らせる（ミリ秒）。
   // gisLoads：部品を読み込もうとした回数（loginLog1207.mjs）
   // lastPdf：checkStatus に返す、名簿の最後の PDF（{ at, errorsKnown, draft }。null は PDF なし。前の PDF のエラー・原稿の写しをあとから送る：drive.mjs）
-  const drive = { files, email, failNext: null, logins: 0, pdfCopies: [], apiPosts: [], checkRow: null, lastPdf: null, uploadDelay: 0, delay: 0, gisFail: 0, gisDelay: 0, gisLoads: 0 }
+  // myDraft：自分の原稿の写し（先生のフォルダの「原稿の写し」。JSON の文字。null はない：changeMarks1215.mjs）
+  const drive = { files, email, failNext: null, logins: 0, pdfCopies: [], apiPosts: [], checkRow: null, lastPdf: null, myDraft: null, uploadDelay: 0, delay: 0, gisFail: 0, gisDelay: 0, gisLoads: 0 }
   // 1回ごとに1秒進めるが、本当の時刻より遅れない（遅れると、開き直したときの「保存 10:39」が前に出ていた時刻より古く見えた：学生の試し 8回目）
   const now = () => new Date((clock = Math.max(Date.now(), clock + 1000))).toISOString()
   const meta = (f) => ({ id: f.id, name: f.name, size: String(f.content?.length ?? 0), modifiedTime: f.modifiedTime, appProperties: f.appProperties })
@@ -134,9 +135,9 @@ export async function routeGoogle(page, drive, config) {
         }
         // 先生の許可の仕組み（点検表）の窓口：中身を残し、checkStatus には drive.checkRow を返す（docs/設計_許可の仕組み.md）
         // エラーの記録（errorLog。ログインできなかったときなど：loginLog1207）も、ここに残す
-        if (data && ['register', 'checkStatus', 'touchAfterFinal', 'errorLog', 'pdfErrors', 'draftCopy'].includes(data.action)) {
+        if (data && ['register', 'checkStatus', 'touchAfterFinal', 'errorLog', 'pdfErrors', 'draftCopy', 'myDraft'].includes(data.action)) {
           drive.apiPosts.push(data)
-          const body = data.action === 'checkStatus' ? { ok: true, row: drive.checkRow, pdf: drive.lastPdf } : { ok: true }
+          const body = data.action === 'checkStatus' ? { ok: true, row: drive.checkRow, pdf: drive.lastPdf } : data.action === 'myDraft' ? { ok: true, draft: drive.myDraft } : { ok: true }
           return request.respond({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) })
         }
         const { pdf, ...fields } = data ?? {}

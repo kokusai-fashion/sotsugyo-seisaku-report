@@ -27,8 +27,11 @@ export interface PdfTexts {
   list: PdfText[]
 }
 
-/** 覚えておく数（日ごと。同じ日に何度作っても、その日のいちばんあとの1つ） */
-export const PDF_TEXTS_KEEP = 5
+/**
+ * 覚えておく数（PDF を作った日の数。同じ日に何度作っても、その日のいちばんあとの1つ）。
+ * 次の提出が1か月ほどあとでも、前回の提出の分が残るように 30（依頼者 2026-12-15。初めは 5）。1回分は数十 KB
+ */
+export const PDF_TEXTS_KEEP = 30
 
 /** この端末の入れ物での名前（model/storage.ts の saveValue。「この端末から原稿を消す」で一緒に消える） */
 export const PDF_TEXTS_KEY = 'pdfTexts'
@@ -104,6 +107,20 @@ export function addPdfText(prev: PdfTexts | null | undefined, report: Report, at
   const texts = textsOf(report)
   const next = list[0] && sameTexts(list[0].texts, texts) ? list : [{ at: at.toISOString(), texts, ...(pages ? { pages } : {}) }, ...list]
   return { version: 1, studentId: studentId || prev?.studentId || '', list: tidy(next) }
+}
+
+/** 同じ日か（この端末の時計の日付） */
+export const sameDay = (a: string, b: string) => dayOf(a) === dayOf(b)
+
+/**
+ * 先生のフォルダの原稿の写し（最後に「すべてのページ」で PDF を作ったときの原稿。drive/draftCopy.ts）を足す。
+ * 文を覚え始める前（2026-12-15 より前）に作った PDF＝前回の提出とも比べられるように（依頼者 2026-12-15）。
+ * at：写しを作った日時（PDF を作ったとき）。その日の分を覚えていれば、あとの方を残す（いつもと同じ）。ほかの学生の分（prev）は捨てる
+ */
+export function addCopiedText(prev: PdfTexts | null | undefined, report: Report, at: string): PdfTexts {
+  const studentId = report.basicInfo.studentId.trim()
+  const list = prev && sameStudent(prev.studentId, studentId) ? prev.list : []
+  return { version: 1, studentId: studentId || prev?.studentId || '', list: tidy([...list, { at: new Date(at).toISOString(), texts: textsOf(report) }]) }
 }
 
 /** この端末の分と、ドライブの分（ほかの端末で作った PDF）を合わせる。ほかの学生の分（学籍番号が違う）は合わせない */

@@ -5,7 +5,9 @@
 // - ドライブにログインしているときは、「卒業制作報告書」フォルダの別のファイル（PDFを作ったときの文（ツール用）.json）にも置き、
 //   ほかの端末で作った PDF の分と合わせる（ファイルは1つのまま）
 // - 「この端末から原稿を消す」と一緒に消える
-// 覚え方そのもの（どの文を覚えるか・日ごと・5日分まで・ほかの学生の分）は、単体テスト src/pdf/pdfTexts.test.ts で確かめる
+// - 色を付けるスイッチの入ったコースでは、先生のフォルダの原稿の写し（最後に「すべてのページ」で作った PDF のときの原稿）を、開いたときに
+//   1回受け取って比べる元に足す（覚え始める前の PDF＝前回の提出と比べるため：依頼者 2026-12-15）。ツールを開いたときの写しは使わない
+// 覚え方そのもの（どの文を覚えるか・日ごと・30日分まで・ほかの学生の分）は、単体テスト src/pdf/pdfTexts.test.ts で確かめる
 import { readFileSync } from 'node:fs'
 import { withEdge } from '../poc/edge.mjs'
 import { stubConfig } from './configStub.mjs'
@@ -209,6 +211,104 @@ await withEdge(async (browser) => {
     const files = textFiles()
     const latest = JSON.parse(files[0].content.toString('utf8'))
     check('続けて作っても、ドライブのファイルは1つのまま（その日の分を新しくする）', files.length === 1 && latest.list.length === 2 && Object.values(latest.list[0].texts).includes('ドライブで続けて直した文。'), JSON.stringify({ files: files.length, list: latest.list.map((t) => t.at) }))
+    await context.close()
+  }
+
+  // ---- 色を付けるスイッチの入ったコース：先生のフォルダの原稿の写しを、比べる元に足す ----
+  {
+    const drive = fakeDrive()
+    const marksConfig = { ...config, courses: config.courses.map((c) => ({ ...c, changeMarks: true })) }
+    const context = await browser.createBrowserContext()
+    const page = await context.newPage()
+    page.on('pageerror', (e) => console.log('pageerror:', e.message))
+    page.on('dialog', (d) => d.accept())
+    await answerConfirms(page, () => true)
+    await (await page.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context.id })
+    await page.evaluateOnNewDocument(TIPS_DONE)
+    await page.setViewport({ width: 1366, height: 900 })
+    await routeGoogle(page, drive, marksConfig)
+    await page.goto(`${APP}/`, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.login-over .login-btn')
+    await ready(page)
+    await page.click('.login-btn')
+    await page.waitForFunction(() => !document.querySelector('.login-over'), { timeout: 60000 })
+    await page.waitForSelector('.guide .g-opts button')
+    await page.evaluate(() => [...document.querySelectorAll('.guide .g-opts button')].find((b) => b.textContent.includes('コース')).click())
+    await ready(page)
+    await page.waitForSelector('.guide.step-word .g-word-opt.no')
+    await page.evaluate(() => document.querySelector('.g-word-opt.no').click())
+    await fillGuideName(page)
+    await page.waitForSelector('.guide .g-later')
+    await page.evaluate(() => [...document.querySelectorAll('.guide button')].find((b) => b.textContent.includes('あとで入力する')).click())
+    await ready(page)
+    await page.evaluate(setupWriting)
+    await sleep(800)
+    await ready(page)
+    await until(() => !!drive.report(), 30000)
+    const myDrafts = () => drive.apiPosts.filter((p) => p.action === 'myDraft')
+    const checks = () => drive.apiPosts.filter((p) => p.action === 'checkStatus').length
+    const reopen = async () => {
+      const n = checks()
+      await page.reload({ waitUntil: 'networkidle0' })
+      await ready(page)
+      await page.waitForFunction(() => !document.querySelector('.login-over'), { timeout: 60000 })
+      await until(() => checks() > n, 30000)
+    }
+    check('PDF をまだ作っていない（名簿に写しがない）うちは、写しを聞かない', myDrafts().length === 0)
+
+    // 10日前に「すべてのページ」で作った PDF の写しが、先生のフォルダにあることにする（そのときは、はじめの段落が違う文）
+    const tenDaysAgo = new Date(Date.now() - 10 * 86400_000).toISOString()
+    const { copy, id, studentId } = await page.evaluate((at) => {
+      const r = window.__editor.getSnapshot().report
+      const id = r.body.flatMap((c) => c.blocks).find((b) => b.type === 'paragraph').id
+      const old = { ...r, body: r.body.map((c) => ({ ...c, blocks: c.blocks.map((b) => (b.id === id ? { ...b, content: [{ type: 'text', text: '前回の提出のときの文。' }] } : b)) })) }
+      return { copy: JSON.stringify({ v: 1, kind: 'pdf', at, report: old, images: [] }), id, studentId: r.basicInfo.studentId.trim() }
+    }, tenDaysAgo)
+    drive.myDraft = copy
+    drive.lastPdf = { at: tenDaysAgo, errorsKnown: true, draft: true }
+    await reopen()
+    const got = await until(async () => (await localTexts(page))?.list.some((t) => t.at === tenDaysAgo), 30000)
+    const local = await localTexts(page)
+    const seeded = local?.list.find((t) => t.at === tenDaysAgo)
+    const ask = myDrafts()[0] ?? {}
+    check(
+      '開いたときに、自分の原稿の写しを1回聞いて、そのときの文を比べる元に足す（PDF を作った日時のまま）',
+      got && myDrafts().length === 1 && ask.studentId === studentId && !!ask.token && seeded?.texts[id] === '前回の提出のときの文。' && local.studentId === studentId,
+      JSON.stringify({ asked: myDrafts().length, list: local?.list.map((t) => t.at), text: seeded?.texts[id] }),
+    )
+    await until(() => {
+      const f = [...drive.files.values()].find((f) => f.appProperties?.kind === 'pdfTexts' && !f.trashed)
+      return !!f && f.content.toString('utf8').includes('前回の提出のときの文。')
+    }, 30000)
+    check('ドライブの「PDFを作ったときの文」のファイルにも足す（ほかの端末でも比べられる）', [...drive.files.values()].some((f) => f.appProperties?.kind === 'pdfTexts' && !f.trashed && f.content.toString('utf8').includes('前回の提出のときの文。')))
+
+    // 開き直しても、同じ PDF のことは聞き直さない
+    await reopen()
+    await sleep(3000)
+    check('開き直しても、同じ PDF の写しは聞き直さない', myDrafts().length === 1, String(myDrafts().length))
+
+    // PDF の窓：比べる元に出て、直したところが見つかる
+    await page.click('.side .export')
+    await page.waitForSelector('.modal .pdf-pages', { timeout: 60000 })
+    // 前に作った PDF を探し終えるまで、色を付けるのは選べない
+    await page.waitForFunction(() => { const box = document.querySelector('.modal .pdf-marks input[type=checkbox]'); return !!box && !box.disabled }, { timeout: 30000 }).catch(() => {})
+    await page.evaluate(() => document.querySelector('.modal .pdf-marks input[type=checkbox]')?.click())
+    await until(() => page.evaluate(() => /直したところが/.test(document.querySelector('.modal')?.textContent ?? '')), 30000)
+    const dialog = await page.evaluate(() => ({ options: [...document.querySelectorAll('.modal select option')].map((o) => o.textContent), text: document.querySelector('.modal')?.textContent ?? '' }))
+    const label = `${new Date(tenDaysAgo).getMonth() + 1}月${new Date(tenDaysAgo).getDate()}日`
+    check('PDF の窓の比べる元に、写しの日時が出て、そのときから直したところが見つかる', dialog.options.some((o) => o.includes(label)) && /直したところが/.test(dialog.text), JSON.stringify({ options: dialog.options, label }))
+    await page.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === '閉じる')?.click())
+    await sleep(500)
+
+    // ツールを開いたときの写し（PDF のときの原稿ではない）は使わない
+    const fiveDaysAgo = new Date(Date.now() - 5 * 86400_000).toISOString()
+    drive.myDraft = JSON.stringify({ ...JSON.parse(copy), kind: 'open', at: fiveDaysAgo })
+    drive.lastPdf = { at: fiveDaysAgo, errorsKnown: true, draft: true }
+    await reopen()
+    await until(() => myDrafts().length === 2, 30000)
+    await sleep(2000)
+    const after = await localTexts(page)
+    check('ツールを開いたときの写し（kind: open）は、比べる元に足さない', myDrafts().length === 2 && !after?.list.some((t) => t.at === fiveDaysAgo) && after?.list.length === local.list.length, JSON.stringify(after?.list.map((t) => t.at)))
     await context.close()
   }
 })

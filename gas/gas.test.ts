@@ -295,7 +295,7 @@ class FakeDrive {
       get: (id: string) => {
         const f = this.items.get(id)
         if (!f) throw new Error(`File not found: ${id}`)
-        return { id: f.id, name: f.name, mimeType: f.mimeType, trashed: f.trashed }
+        return { id: f.id, name: f.name, mimeType: f.mimeType, trashed: f.trashed, appProperties: f.appProperties ? { ...f.appProperties } : undefined }
       },
       list: (o: { q: string }) => ({ files: [...this.items.values()].filter((f) => this.match(f, o.q)).map((f) => ({ id: f.id, name: f.name, parents: [...f.parents] })) }),
       create: (r: Partial<DriveItem>, blob: { bytes: number[] | string } | null) => {
@@ -2458,6 +2458,28 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     expect(sendDraft(2, 5).ok).toBe(false)
     expect(sendDraft(2, draftOf('x'), { studentId: idOf(1) }).ok).toBe(false)
     expect(drafts()).toHaveLength(2)
+
+    // 自分の原稿の写しを受け取る（直したところに色を付ける PDF の比べる元：依頼者 2026-12-15）。本人の分だけ
+    const mine = (i: number, patch: Record<string, unknown> = {}) => post(a, { action: 'myDraft', token: tokenOf(mailOf(i)), year: 2026, studentId: idOf(i), ...patch })
+    const got = mine(0)
+    expect(got.ok).toBe(true)
+    expect(JSON.parse(got.draft).report.body[0].title).toBe('制作')
+    expect(JSON.parse(mine(1).draft).report.body[0].title).toBe('PDF のとき')
+    // まだない・教職員の試し：null。ほかの学生の学籍番号：断る
+    expect(mine(2)).toEqual({ ok: true, draft: null })
+    expect(post(a, { action: 'myDraft', token: tokenOf('sensei@example.ac.jp'), year: 2026, studentId: '' })).toEqual({ ok: true, draft: null })
+    expect(mine(2, { studentId: idOf(0) }).ok).toBe(false)
+    expect(post(a, { action: 'myDraft', token: tokenOf(mailOf(0)), year: 'x', studentId: idOf(0) }).ok).toBe(false)
+    // 名簿の ID が、ほかの学生のファイル（印が違う）を指していても渡さない
+    const row2 = rosterOf(2)
+    const keep = row2[15]
+    row2[15] = first.id
+    expect(mine(2)).toEqual({ ok: true, draft: null })
+    row2[15] = keep
+    // 消された写し：null
+    drive.items.get(first.id)!.trashed = true
+    expect(mine(0)).toEqual({ ok: true, draft: null })
+    drive.items.get(first.id)!.trashed = false
 
     // 管理ページ：点検表の画面の「原稿」と、写しの中身（登録した先生と管理者だけ）
     admin().ensureCheckSheet(2026, FILM.id)
