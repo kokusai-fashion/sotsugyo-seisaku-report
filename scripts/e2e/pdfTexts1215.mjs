@@ -1,0 +1,218 @@
+// 「すべてのページ」で PDF を作ったときの文を覚えておく（直したところに色を付ける PDF の比べる元。依頼者の選択 2026-12-15 mockups/v144 ②。
+// 色付けより先に、覚えるところだけを公開する：依頼者 2026-12-15）。これだけを流すときは node scripts/e2e/run.mjs pdfTexts1215
+// - この端末の入れ物（原稿とは別の名前 pdfTexts）に覚える。原稿（updatedAt・元に戻す）は変えない。学生の画面には何も出さない
+// - ページを選んで作った確かめ用の PDF では覚えない。同じ日にもう一度作ったら、その日の分を新しくする
+// - ドライブにログインしているときは、「卒業制作報告書」フォルダの別のファイル（PDFを作ったときの文（ツール用）.json）にも置き、
+//   ほかの端末で作った PDF の分と合わせる（ファイルは1つのまま）
+// - 「この端末から原稿を消す」と一緒に消える
+// 覚え方そのもの（どの文を覚えるか・日ごと・5日分まで・ほかの学生の分）は、単体テスト src/pdf/pdfTexts.test.ts で確かめる
+import { readFileSync } from 'node:fs'
+import { withEdge } from '../poc/edge.mjs'
+import { stubConfig } from './configStub.mjs'
+import { setupWriting } from './sampleReport.mjs'
+import { answerConfirms } from './confirmUi.mjs'
+import { fakeDrive, routeGoogle } from './fakeGoogle.mjs'
+import { fillGuideName } from './nameStep.mjs'
+
+const APP = process.env.APP_URL ?? 'http://localhost:5173'
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const until = async (fn, timeout = 30000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) if (await fn()) return true
+  return false
+}
+const results = []
+const check = (name, ok, detail = '') => {
+  results.push(ok)
+  console.log(`${ok ? '✓' : '✗'} ${name}${detail ? `  (${detail})` : ''}`)
+}
+const config = JSON.parse(readFileSync(new URL('./config-fixture.json', import.meta.url), 'utf8'))
+const TIPS_DONE = () => {
+  try {
+    for (const k of ['tour', 'zoom-tip', 'pinch-tip', 'tablet-tip', 'land-tip', 'tap-hint']) localStorage.setItem(`sotsugyo-seisaku-report-${k}`, 'done')
+    localStorage.setItem('sotsugyo-seisaku-report-writing-zoom', '0')
+  } catch {}
+}
+const ready = (page) => page.waitForFunction(() => { const s = window.__editor?.getSnapshot(); return s?.layout && !s.rendering && !s.turning && !document.querySelector('.loading') }, { timeout: 120000 })
+
+/** この端末の入れ物に覚えた分（なければ null） */
+const localTexts = (page) =>
+  page.evaluate(async () => {
+    const { loadValue } = await window.__import('model/storage.ts')
+    return (await loadValue('pdfTexts')) ?? null
+  })
+/** いまの原稿から作る、覚えるはずの文 */
+const textsNow = (page) =>
+  page.evaluate(async () => {
+    const { textsOf } = await window.__import('pdf/pdfTexts.ts')
+    return textsOf(window.__editor.getSnapshot().report)
+  })
+/** 本文のはじめの段落の文を変える */
+const editFirst = (page, text) =>
+  page.evaluate((text) => {
+    const r = window.__editor.getSnapshot().report
+    const id = r.body.flatMap((c) => c.blocks).find((b) => b.type === 'paragraph').id
+    window.__editor.update((r) => ({ ...r, body: r.body.map((c) => ({ ...c, blocks: c.blocks.map((b) => (b.id === id ? { ...b, content: [{ type: 'text', text }] } : b)) })) }))
+    return id
+  }, text)
+
+/** PDF の窓で作る（pages：'all' か「1, 3」などの指定）。できた窓まで待って閉じる */
+async function makePdf(page, pages = 'all') {
+  await ready(page)
+  await page.click('.side .export')
+  await page.waitForSelector('.modal .pdf-pages', { timeout: 60000 })
+  if (pages !== 'all') {
+    await page.evaluate(() => document.querySelector('.modal .pdf-pages input[value=some]').click())
+    await page.waitForSelector('.modal .pdf-pages-input')
+    await page.type('.modal .pdf-pages-input', pages)
+  }
+  await page.evaluate(() => document.querySelector('.modal .pdf-start').click())
+  await page.waitForSelector('.modal .pdf-open, .modal .pdf-save', { timeout: 180000 })
+  await sleep(1200)
+  const shown = await page.evaluate(() => document.querySelector('.modal')?.textContent ?? '')
+  await page.evaluate(() => [...document.querySelectorAll('.modal button')].find((b) => b.textContent.trim() === '閉じる')?.click())
+  await sleep(500)
+  return shown
+}
+
+await withEdge(async (browser) => {
+  // ---- この端末だけ（?nodrive） ----
+  {
+    const context = await browser.createBrowserContext()
+    const page = await context.newPage()
+    page.on('pageerror', (e) => console.log('pageerror:', e.message))
+    await (await page.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context.id })
+    await page.evaluateOnNewDocument(TIPS_DONE)
+    await page.setViewport({ width: 1366, height: 900 })
+    await stubConfig(page)
+    await answerConfirms(page, () => true)
+    await page.goto(`${APP}/?nodrive`, { waitUntil: 'networkidle0', timeout: 90000 })
+    await ready(page)
+    await page.waitForSelector('.guide.step-course .g-opts button', { timeout: 60000 })
+    await page.evaluate(() => document.querySelector('.g-opts button').click())
+    await page.waitForSelector('.guide.step-word .g-word-opt.no')
+    await page.evaluate(() => document.querySelector('.g-word-opt.no').click())
+    await page.waitForSelector('.guide .g-later')
+    await page.evaluate(() => document.querySelector('.guide .g-later').click())
+    await ready(page)
+    await page.evaluate(setupWriting)
+    await sleep(800)
+    await ready(page)
+
+    check('はじめは、何も覚えていない', (await localTexts(page)) === null)
+    const before = await page.evaluate(() => ({ updatedAt: window.__editor.getSnapshot().report.updatedAt, canUndo: window.__editor.getSnapshot().canUndo }))
+    const shown = await makePdf(page)
+    const first = await localTexts(page)
+    const expected = await textsNow(page)
+    const after = await page.evaluate(() => ({ report: window.__editor.getSnapshot().report, canUndo: window.__editor.getSnapshot().canUndo }))
+    check(
+      '「すべてのページ」で PDF を作ると、そのときの文を、この端末の入れ物に覚える（学籍番号つき・1回分）',
+      first?.version === 1 && first.list.length === 1 && JSON.stringify(first.list[0].texts) === JSON.stringify(expected) && first.studentId === after.report.basicInfo.studentId.trim() && Object.keys(expected).length > 10,
+      JSON.stringify({ count: first?.list.length, keys: Object.keys(expected).length, studentId: first?.studentId }),
+    )
+    check(
+      '原稿は変えない（書き換えの時刻 updatedAt・元に戻すはそのまま、原稿に覚えた文は入れない）。学生の画面にも出さない',
+      after.report.updatedAt === before.updatedAt && after.canUndo === before.canUndo && !('pdfTexts' in after.report) && !/覚え|比べ/.test(shown),
+      JSON.stringify({ before, after: { updatedAt: after.report.updatedAt, canUndo: after.canUndo } }),
+    )
+
+    // ページを選んだ確かめ用の PDF では覚えない
+    const id = await editFirst(page, '確かめ用の PDF の前に直した文。')
+    await sleep(600)
+    await makePdf(page, '1')
+    const partial = await localTexts(page)
+    check('ページを選んで作った確かめ用の PDF では覚えない（前の1回分のまま）', JSON.stringify(partial) === JSON.stringify(first), JSON.stringify(partial?.list.map((t) => t.at)))
+
+    // 同じ日にもう一度「すべてのページ」：その日の分を新しくする
+    await makePdf(page)
+    const again = await localTexts(page)
+    check(
+      '同じ日にもう一度「すべてのページ」で作ると、その日の分を新しくする（1つのまま・直した文になる）',
+      again?.list.length === 1 && again.list[0].texts[id] === '確かめ用の PDF の前に直した文。' && again.list[0].at > first.list[0].at,
+      JSON.stringify(again?.list.map((t) => ({ at: t.at, text: t.texts[id] }))),
+    )
+
+    // 「この端末から原稿を消す」（model/storage.ts の clearAll）と一緒に消える
+    const cleared = await page.evaluate(async () => {
+      const { clearAll, loadValue } = await window.__import('model/storage.ts')
+      await clearAll()
+      return (await loadValue('pdfTexts')) ?? null
+    })
+    check('「この端末から原稿を消す」と一緒に消える', cleared === null)
+    await context.close()
+  }
+
+  // ---- ドライブにログインして使う ----
+  {
+    const drive = fakeDrive()
+    const context = await browser.createBrowserContext()
+    const page = await context.newPage()
+    page.on('pageerror', (e) => console.log('pageerror:', e.message))
+    page.on('dialog', (d) => d.accept())
+    await answerConfirms(page, () => true)
+    await (await page.createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: context.id })
+    await page.evaluateOnNewDocument(TIPS_DONE)
+    await page.setViewport({ width: 1366, height: 900 })
+    await routeGoogle(page, drive, config)
+    await page.goto(`${APP}/`, { waitUntil: 'networkidle0' })
+    await page.waitForSelector('.login-over .login-btn')
+    await ready(page)
+    await page.click('.login-btn')
+    await page.waitForFunction(() => !document.querySelector('.login-over'), { timeout: 60000 })
+    await page.waitForSelector('.guide .g-opts button')
+    await page.evaluate(() => [...document.querySelectorAll('.guide .g-opts button')].find((b) => b.textContent.includes('コース')).click())
+    await ready(page)
+    await page.waitForSelector('.guide.step-word .g-word-opt.no')
+    await page.evaluate(() => document.querySelector('.g-word-opt.no').click())
+    await fillGuideName(page)
+    await page.waitForSelector('.guide .g-later')
+    await page.evaluate(() => [...document.querySelectorAll('.guide button')].find((b) => b.textContent.includes('あとで入力する')).click())
+    await ready(page)
+    await page.evaluate(setupWriting)
+    await sleep(800)
+    await ready(page)
+    await until(() => !!drive.report(), 30000)
+
+    // ほかの端末（スマホ）で3日前に作った PDF の分が、ドライブにあることにする
+    const folder = [...drive.files.values()].find((f) => f.name === '卒業制作報告書' && f.mimeType === 'application/vnd.google-apps.folder')
+    const studentId = await page.evaluate(() => window.__editor.getSnapshot().report.basicInfo.studentId.trim())
+    const threeDaysAgo = new Date(Date.now() - 3 * 86400_000).toISOString()
+    const fromPhone = { version: 1, studentId, list: [{ at: threeDaysAgo, texts: { 'basic:name': 'スマホで作ったときの氏名' } }] }
+    drive.files.set('phone-texts', { id: 'phone-texts', name: 'PDFを作ったときの文（ツール用）.json', mimeType: 'application/json', parents: [folder.id], appProperties: { kind: 'pdfTexts' }, trashed: false, modifiedTime: threeDaysAgo, content: Buffer.from(JSON.stringify(fromPhone), 'utf8') })
+
+    await makePdf(page)
+    const textFiles = () => [...drive.files.values()].filter((f) => f.appProperties?.kind === 'pdfTexts' && !f.trashed)
+    const merged = await until(() => {
+      const [f] = textFiles()
+      try {
+        return JSON.parse(f.content.toString('utf8')).list.length === 2
+      } catch {
+        return false
+      }
+    }, 30000)
+    const [file] = textFiles()
+    const onDrive = JSON.parse(file.content.toString('utf8'))
+    const expected = await textsNow(page)
+    check(
+      'ドライブの「卒業制作報告書」フォルダの別のファイル（PDFを作ったときの文（ツール用）.json）に置き、ほかの端末で作った PDF の分と合わせる（新しい順）',
+      merged && textFiles().length === 1 && file.id === 'phone-texts' && file.name === 'PDFを作ったときの文（ツール用）.json' && file.parents[0] === folder.id && onDrive.list[1].at === threeDaysAgo && JSON.stringify(onDrive.list[0].texts) === JSON.stringify(expected),
+      JSON.stringify({ files: textFiles().map((f) => f.name), list: onDrive.list.map((t) => t.at) }),
+    )
+    const local = await localTexts(page)
+    check('この端末の入れ物も、合わせたもの（2回分）にする', local?.list.length === 2 && local.list[1].at === threeDaysAgo, JSON.stringify(local?.list.map((t) => t.at)))
+    check('原稿.json には入れない', !('pdfTexts' in (drive.report()?.report ?? {})) && !JSON.stringify(drive.report() ?? {}).includes('スマホで作ったときの氏名'))
+
+    // もう一度作っても、ファイルは1つのまま（同じファイルを新しくする）
+    await editFirst(page, 'ドライブで続けて直した文。')
+    await sleep(600)
+    await makePdf(page)
+    await sleep(1500)
+    const files = textFiles()
+    const latest = JSON.parse(files[0].content.toString('utf8'))
+    check('続けて作っても、ドライブのファイルは1つのまま（その日の分を新しくする）', files.length === 1 && latest.list.length === 2 && Object.values(latest.list[0].texts).includes('ドライブで続けて直した文。'), JSON.stringify({ files: files.length, list: latest.list.map((t) => t.at) }))
+    await context.close()
+  }
+})
+
+const passed = results.filter(Boolean).length
+console.log(`\n${passed}/${results.length} 件 合格`)
+if (passed !== results.length) process.exitCode = 1

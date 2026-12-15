@@ -44,6 +44,7 @@ import { useTabLock } from './app/useTabLock'
 import { useTokenRenewal } from './app/useTokenRenewal'
 import { useDrivePdf } from './app/useDrivePdf'
 import { usePdfCopy } from './app/usePdfCopy'
+import { usePdfTexts } from './app/usePdfTexts'
 import { useAutosave } from './app/useAutosave'
 import { usePanelWidths } from './app/usePanelWidths'
 import { WordImportDialog, WordTodoCard } from './app/WordImport'
@@ -1146,6 +1147,8 @@ export default function App() {
   const pdfCopy = usePdfCopy(drive, !driveStopped)
   // 書き出した PDF を、自分のドライブの「卒業制作報告書」フォルダにも置く（ログインして使っているときだけ。PDF の窓に1行で知らせる）
   const drivePdf = useDrivePdf(drive, !driveStopped)
+  // 「すべてのページ」で PDF を作ったときの文を覚えておく（直したところに色を付ける PDF の比べる元。pdf/pdfTexts.ts。画面には出さない）
+  const pdfTexts = usePdfTexts(drive, !driveStopped)
   // 先生の許可の仕組み（点検表）：自分の行を読む・学生の名簿に入れる（ログインして使っているときだけ。docs/設計_許可の仕組み.md）
   // 先生が管理ページで直した所属を受け取る（そのコースに登録してある所属のときだけ。依頼者の選択 2026-11-09）
   // 前に作った PDF のエラーをあとから送るときの、今のエラー（紙面が組み上がって、ページの確かめが済むまでは null。依頼者の選択 2026-12-07）
@@ -1503,6 +1506,8 @@ export default function App() {
           onBuilt={(pdf, errors) => {
             pdfCopy.onBuilt(pdf, editor.getSnapshot().report, errors)
             drivePdf.onBuilt(pdf)
+            // お試し・原稿の写しを見ているときは覚えない
+            if (!apartMode) pdfTexts.onBuilt(editor.getSnapshot().report)
           }}
           drivePdf={drivePdf.state}
           onReload={() => void reloadTool()}

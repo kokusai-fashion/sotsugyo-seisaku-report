@@ -24,6 +24,12 @@ const REPORT_NAME = '原稿.json'
 const PHOTOS_FOLDER = '写真'
 /** 書き出した PDF に付ける印（appProperties の kind）。次に書き出したときは、この印のファイルを新しくする */
 const PDF_KIND = 'pdf'
+/**
+ * PDF を作ったときの文（pdf/pdfTexts.ts。直したところに色を付ける PDF の比べる元）のファイルの印と名前。原稿と同じフォルダに1つ置く
+ * （原稿.json には入れない：pdf/pdfTexts.ts）
+ */
+const TEXTS_KIND = 'pdfTexts'
+const TEXTS_NAME = 'PDFを作ったときの文（ツール用）.json'
 /** ドライブの原稿を開くとき、写真を同時に受け取る数（downloadImages） */
 const DOWNLOAD_PARALLEL = 4
 /** 書くのをやめてから、ドライブに送るまで */
@@ -199,6 +205,8 @@ export class DriveSync {
   private renewing: Promise<boolean> | null = null
   /** 書き出した PDF を置き終えるまで（続けて書き出したときは、前のを置き終えてから置く） */
   private pdfQueue: Promise<unknown> = Promise.resolve()
+  /** PDF を作ったときの文を置く順番待ち（updatePdfTexts。続けて作っても、ファイルが2つできないように） */
+  private textsQueue: Promise<unknown> = Promise.resolve()
 
   constructor(clientId: string) {
     this.clientId = clientId
@@ -360,6 +368,31 @@ export class DriveSync {
     const content = pdf.type === 'application/pdf' ? pdf : new Blob([pdf], { type: 'application/pdf' })
     await saveFile(token, { name, folderId: link.folderId, content, fileId: placed?.id, appProperties: { kind: PDF_KIND }, rename: true })
     return true
+  }
+
+  /**
+   * PDF を作ったときの文（pdf/pdfTexts.ts）のファイルを新しくする。update：ドライブにある中身（なければ null）から、置く中身を作る
+   * （ほかの端末で作った PDF の分と合わせるため）。置いた中身を返す。置けないとき（PDF を置けないときと同じ：canSavePdf）は null。
+   * ログインの窓は出さない。ドライブのエラーは投げる（DriveError）
+   */
+  updatePdfTexts(update: (current: string | null) => string): Promise<string | null> {
+    const run = this.textsQueue.then(() => this.putPdfTexts(update))
+    this.textsQueue = run.catch(() => null)
+    return run
+  }
+
+  private async putPdfTexts(update: (current: string | null) => string): Promise<string | null> {
+    if (!this.canSavePdf) return null
+    const token = await this.copyToken()
+    const link = this.link
+    if (!token || !link || !this.active) return null
+    if ((await getFileState(token, link.folderId)) === null) return null
+    const [placed] = (await listChildren(token, link.folderId)).filter((f) => f.appProperties?.kind === TEXTS_KIND)
+    const current = placed ? await (await readFile(token, placed.id)).text() : null
+    const next = update(current)
+    const content = new Blob([next], { type: 'application/json' })
+    await saveFile(token, { name: TEXTS_NAME, folderId: link.folderId, content, fileId: placed?.id, appProperties: { kind: TEXTS_KIND } })
+    return next
   }
 
   /**
