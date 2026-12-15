@@ -1005,3 +1005,5 @@ button.ck-chip:hover { box-shadow: 0 0 0 2px rgba(30, 58, 138, 0.15); }
 .side-nav .me .home-link { margin-top: 2px; color: var(--accent); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .member-list small.prof { color: #3c4250; }
 .member-list small.prof.none { color: var(--muted); }
+/* 設定の行の説明：言葉の切れ目で折り返す（CourseSection の MARKS_HINT など） */
+.set-row .nb { display: inline-block; }
