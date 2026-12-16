@@ -7,6 +7,7 @@
 //   置かず、作ったときの文も覚えない。直したところの字は赤（PDF の画像で赤い点を数える）。画面の紙面・原稿には何も残らない
 // - 直したところがなければ「直したところはありません」で、作れない
 // - 管理ページ：コースの「直したところの色」のスイッチ。管理者も先生も切り替えて保存できる
+// - 先生の「学生の画面を試す」（お試し）でも、学生と同じように試せる（依頼者 2026-12-16）。「見本に戻す」で、お試しで作った PDF の文も消える
 // 違いの見つけ方（どこを色にするか）は、単体テスト src/pdf/changeMarks.test.ts で確かめる
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -272,6 +273,69 @@ async function save(page) {
   await wait(300)
 }
 
+/** 先生の「学生の画面を試す」で、直したところに色を付ける（スイッチを入れて保存したあと。見本の原稿は FILM のコース） */
+async function tryInTrial(browser, admin) {
+  await admin.evaluate(() => [...document.querySelectorAll('.side-nav button')].find((b) => b.textContent.includes('学生の画面を試す')).click())
+  await admin.waitForSelector('.trial-sec .trial-open .btn')
+  await admin.waitForFunction(() => !document.querySelector('.trial-open .btn').disabled)
+  const opened = browser.waitForTarget((t) => t.url().includes('trial=1'), { timeout: 20000 })
+  await admin.click('.trial-open .btn')
+  const page = await (await opened).page()
+  page.on('pageerror', (e) => console.log('pageerror(trial):', e.message))
+  await answerConfirms(page, () => true)
+  await page.setViewport({ width: 1366, height: 900 })
+  const ready = () => page.waitForFunction(() => { const s = window.__editor?.getSnapshot(); return s?.layout && !s.rendering && !s.turning && !document.querySelector('.loading') }, { timeout: 120000 })
+  await ready()
+  // 指差し確認・こつの案内は見たことにする（お試しの入れ物の名前は、後ろに -trial）。見本は置いてあるので、読み込み直しても開く
+  await page.evaluate(() => {
+    for (const k of ['tour', 'zoom-tip', 'pinch-tip', 'tablet-tip', 'land-tip', 'tap-hint']) for (const end of ['', '-trial']) localStorage.setItem(`sotsugyo-seisaku-report-${k}${end}`, 'done')
+  })
+  await page.reload({ waitUntil: 'networkidle0' })
+  await ready()
+  const s = { page, ready, phone: false }
+  const texts = () => page.evaluate(async () => (await (await window.__import('model/storage.ts')).loadValue('pdfTexts')) ?? null)
+  // はじめ：欄は出るが、前の PDF がないので選べない
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/trial-open.png` })
+  await openExport(s)
+  const first = await startState(page)
+  await closeModal(page)
+  check('お試し：「直したところに色を付ける」の欄が出る（前に作った PDF がないうちは選べない）', first.marks && first.checkbox?.disabled === true, JSON.stringify(first))
+  // 「すべてのページ」で作る → 見本の原稿を直す → 色を付けられる
+  await makeFull(s)
+  const remembered = await texts()
+  await page.evaluate(() => {
+    const id = window.__editor.getSnapshot().report.body.flatMap((c) => c.blocks).find((b) => b.type === 'paragraph').id
+    window.__editor.update((r) => ({ ...r, body: r.body.map((c) => ({ ...c, blocks: c.blocks.map((b) => (b.id === id ? { ...b, content: [{ type: 'text', text: 'お試しで直した文。' }] } : b)) })) }))
+  })
+  await wait(800)
+  await openExport(s)
+  await page.evaluate(() => document.querySelector('.modal .pdf-marks input[type=checkbox]').click())
+  await page.waitForFunction(() => /直したところが/.test(document.querySelector('.modal .pdf-marks')?.textContent ?? ''), { timeout: 30000 }).catch(() => {})
+  const on = await startState(page)
+  await closeModal(page)
+  check(
+    'お試し：「すべてのページ」で作ってから見本の原稿を直すと、学生と同じように色を付けられる（お試しの入れ物に覚える）',
+    remembered?.list?.length === 1 && on.checkbox?.on === true && on.sources.length === 1 && /直したところが/.test(on.got),
+    JSON.stringify({ remembered: remembered?.list?.length, on }),
+  )
+  // 「見本に戻す」で、お試しで作った PDF の文も消える
+  await page.evaluate(() => document.querySelector('.trial-band .trial-reset').click())
+  await wait(1500)
+  await ready()
+  check('お試し：「見本に戻す」と、お試しで作った PDF の文も消える', (await texts()) === null, JSON.stringify(await texts()))
+  await page.close()
+  // 管理ページを「コースごとの設定」に戻す（このあとスイッチを切る）
+  await admin.bringToFront()
+  await admin.evaluate(() => [...document.querySelectorAll('.side-nav button')].find((b) => b.textContent.includes('コースごとの設定')).click())
+  await wait(400)
+  await admin.evaluate((id) => {
+    const c = document.querySelector(`.course[data-course-id="${id}"]`)
+    if (!c.classList.contains('open')) c.querySelector('.open-btn').click()
+  }, FILM)
+  await admin.waitForSelector(`.course.open[data-course-id="${FILM}"] #c-${FILM}-marks`)
+  await wait(200)
+}
+
 await withEdge(async (browser) => {
   // ---- 学生（パソコン）：直したところの色を使うコース ----
   {
@@ -422,6 +486,7 @@ await withEdge(async (browser) => {
     }
     await save(page)
     check(`${who}：保存すると、試験用サーバーに残る`, (await savedMarks(page)) === true)
+    if (teacher) await tryInTrial(browser, page)
     await page.evaluate((id) => document.querySelector(`#c-${id}-marks`).click(), FILM)
     await wait(200)
     await save(page)

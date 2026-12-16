@@ -8,7 +8,8 @@ import { studentIdFromEmail } from './model/account'
 import { backupFileName, createBackup, readBackup } from './model/backup'
 import { createReport } from './model/newReport'
 import { apartMode, copyMode, scoped, trialMode } from './model/scope'
-import { allImages, clearAll, listSnapshots, loadReport, keepSnapshot, putImage, saveSnapshot, usedImageIds, type Snapshot } from './model/storage'
+import { allImages, clearAll, listSnapshots, loadReport, keepSnapshot, putImage, saveSnapshot, saveValue, usedImageIds, type Snapshot } from './model/storage'
+import { PDF_TEXTS_KEY } from './pdf/pdfTexts'
 import type { Report } from './model/types'
 import type { WordImportResult } from './import/types'
 import { Spinner, WaitToast } from './app/Busy'
@@ -1118,6 +1119,8 @@ export default function App() {
     editor.commitEditing()
     try {
       const sample = await freshSample()
+      // お試しで PDF を作ったときの文も消す（直したところに色を付ける PDF の比べる元。試した内容なので）
+      await saveValue(PDF_TEXTS_KEY, null)
       editor.addImages(await allImages())
       editor.replace(sample)
       setWordTodo(null)
@@ -1515,14 +1518,14 @@ export default function App() {
           onBuilt={(pdf, errors) => {
             pdfCopy.onBuilt(pdf, editor.getSnapshot().report, errors)
             drivePdf.onBuilt(pdf)
-            // お試し・原稿の写しを見ているときは覚えない
-            if (!apartMode) pdfTexts.onBuilt(editor.getSnapshot().report, pdf.pageCount)
+            // 原稿の写しを見ているときは覚えない（お試しでは覚える：お試しの入れ物に。先生が色付けを試せるように。依頼者 2026-12-16）
+            if (!copyMode) pdfTexts.onBuilt(editor.getSnapshot().report, pdf.pageCount)
           }}
           drivePdf={drivePdf.state}
           onReload={() => void reloadTool()}
           finalGate={finalGate}
-          // 直したところに色を付ける PDF の比べる元（お試し・原稿の写しでは使わない）
-          loadPdfTexts={apartMode ? undefined : pdfTexts.load}
+          // 直したところに色を付ける PDF の比べる元（原稿の写しでは使わない。お試しでは、お試しで作った PDF と比べる）
+          loadPdfTexts={copyMode ? undefined : pdfTexts.load}
           onClose={() => {
             setDialog(null)
             pdfCopy.onClosed()

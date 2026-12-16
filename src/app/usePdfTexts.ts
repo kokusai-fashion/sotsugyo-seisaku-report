@@ -18,6 +18,7 @@ const copiedKey = (report: Report) => scoped(`sotsugyo-seisaku-report-pdf-texts-
  * （ほかの端末で作った PDF の分と合わせる）。学生の画面には何も出さない。置けなかったら、開発ツールのコンソールにだけ書く
  * （次に PDF を作ったときに、この端末の分と合わせて置き直す）。
  * ページを選んで作った確かめ用の PDF では覚えない（app/ExportDialog.tsx は、すべてのページのときだけ onBuilt を呼ぶ）
+ * お試し（管理ページの「学生の画面を試す」）でも覚える：入れ物はお試しの分（model/scope.ts の scoped）で、ドライブにはつながない。「見本に戻す」で消す
  */
 export function usePdfTexts(drive: DriveSync | null, enabled: boolean) {
   const enabledRef = useRef(enabled)
