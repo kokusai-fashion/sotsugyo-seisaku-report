@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { postStudentApi } from '../drive/checkStatus'
-import { readDraftCopy } from '../drive/draftCopy'
 import type { DriveSync } from '../drive/driveSync'
+import { fetchMyDraft } from '../drive/myDraft'
 import { scoped } from '../model/scope'
 import { loadValue, saveValue } from '../model/storage'
 import type { Report } from '../model/types'
 import { addCopiedText, addPdfText, mergePdfTexts, parsePdfTexts, PDF_TEXTS_KEY, sameDay, type PdfText, type PdfTexts } from '../pdf/pdfTexts'
 
-/** 送り先：年度の設定・PDF の控えと同じ、学科の Apps Script の窓口（自分の原稿の写しを受け取る：myDraft） */
-const API_URL = import.meta.env.VITE_CONFIG_API_URL as string | undefined
 /** 先生のフォルダの写しを受け取った・確かめた、最後の PDF の日時（学生ごと。同じ PDF のことで何度も聞かない） */
 const copiedKey = (report: Report) => scoped(`sotsugyo-seisaku-report-pdf-texts-copied:${report.fiscalYear}:${report.basicInfo.studentId.trim()}`)
 
@@ -74,7 +71,7 @@ export function usePdfTexts(drive: DriveSync | null, enabled: boolean) {
      */
     const copyFromTeacher = async (report: Report, lastAt: string) => {
       const studentId = report.basicInfo.studentId.trim()
-      if (!drive || !enabledRef.current || !API_URL || !studentId) return
+      if (!drive || !enabledRef.current || !studentId) return
       try {
         if (localStorage.getItem(copiedKey(report)) === lastAt) return
       } catch {
@@ -89,12 +86,9 @@ export function usePdfTexts(drive: DriveSync | null, enabled: boolean) {
       }
       try {
         if ((await load(studentId)).some((t) => sameDay(t.at, lastAt))) return done()
-        const token = await drive.copyToken()
-        if (!token) return
-        const answer = await postStudentApi<{ draft?: unknown }>(API_URL, { action: 'myDraft', token: token.accessToken, year: report.fiscalYear, studentId })
-        const copy = typeof answer.draft === 'string' ? readDraftCopy(answer.draft) : null
-        const copied = copy?.report.basicInfo.studentId.trim() ?? ''
-        if (copy && copy.kind === 'pdf' && (!copied || copied === studentId)) {
+        // 写しを受け取る（小見出しを戻すのと同じ1回の問い合わせ：drive/myDraft.ts）
+        const copy = await fetchMyDraft(drive, report.fiscalYear, studentId, lastAt)
+        if (copy && copy.kind === 'pdf') {
           // 置くのは、PDF を作ったときの分と同じ順番待ちで（入れ物の読み書きが入れ替わらないように）
           const write = queue.current.then(async () => place(addCopiedText(parsePdfTexts(await loadValue(PDF_TEXTS_KEY).catch(() => null)), copy.report, copy.at)))
           queue.current = write.catch(() => {})

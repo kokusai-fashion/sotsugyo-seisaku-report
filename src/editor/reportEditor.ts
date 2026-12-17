@@ -5,6 +5,7 @@ import { chapterJoined } from '../layout/bodyHtml'
 import type { LayoutInfo, PageKind } from '../layout/measure'
 import type { FigureGrow } from '../layout/figureGrow'
 import { captionWithoutNumber } from '../model/captionText'
+import { setSubheadingLevels } from '../model/headingLevel'
 import { markedLine, numberedLine, subheadingTitle, typedHeading, type TypedHeading } from '../model/headingText'
 import { FIGURE_MAX_PX, fitFigureSize, importImage, PHOTO_MAX_PX } from '../model/images'
 import { joinName, tidyName, toKatakana, type NameParts } from '../model/personName'
@@ -4818,6 +4819,34 @@ export class ReportEditor {
       }
     })
     if (caret !== null) this.openSoon(chapterId, caret)
+  }
+
+  /** この見出しが小見出し（（1）（2）…）か（見出しを書いているときの道具の「小見出しにする」「中見出しにする」：mockups/v145 案A） */
+  subheadingIsMinor(id: string): boolean {
+    return this.report.body.some((c) => c.blocks.some((b) => b.type === 'subheading' && b.id === id && b.level === 3))
+  }
+
+  /**
+   * 書いている見出しを、小見出し（minor）・中見出しにする（番号は紙面で付け直す）。消して入れ直さずに段を変えられるように
+   * （開き直すと小見出しが中見出しに戻っていた：届いた声 1217-001。依頼者の選択 2026-12-17 mockups/v145 案A）
+   */
+  setSubheadingLevel(id: string, minor: boolean): void {
+    if (this.subheadingIsMinor(id) === minor) return
+    const caret = this.overlay.blockId === id ? this.overlay.caret : null
+    this.update((r) => setSubheadingLevels(r, [id], minor))
+    if (caret !== null) this.openSoon(id, caret)
+  }
+
+  /**
+   * 開いたとき、先生のフォルダの原稿の写しでは小見出しだった見出しを、小見出しに戻す（app/useMinorRestore.ts。「元に戻す」で戻せる）。
+   * 戻した数を返し、画面の下に知らせる
+   */
+  restoreMinorHeadings(ids: readonly string[]): number {
+    const want = ids.filter((id) => this.report.body.some((c) => c.blocks.some((b) => b.type === 'subheading' && b.id === id && b.level !== 3)))
+    if (want.length === 0) return 0
+    this.update((r) => setSubheadingLevels(r, want, true))
+    this.showNotice(`小見出しを元に戻しました（${want.length}か所）`)
+    return want.length
   }
 
   /** 作品写真（page ページ目の index 枚目）をトリミングする（null で写真の全体に戻す。mockups/v94 案2） */

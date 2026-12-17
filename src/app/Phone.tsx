@@ -443,6 +443,7 @@ function DirectBar({ editor, snap, guiding, issue }: { editor: ReportEditor; sna
   // 「＋追加」：本文の段落・見出しを書いているとき。押すと、道具の上に大見出し・中見出し・改ページ（ほかの欄に移ったら閉じる）
   const addable = paragraph || snap.editingKind === 'subheading' || snap.editingKind === 'chapter'
   const chapterJoined = snap.editingKind === 'chapter' && !!id && editor.chapterIsJoined(id)
+  const minorHeading = snap.editingKind === 'subheading' && !!id && editor.subheadingIsMinor(id)
   const [addFor, setAddFor] = useState<string | null>(null)
   const addOpen = addable && !!id && addFor === id
   const setAddOpen = (open: boolean) => setAddFor(open ? id : null)
@@ -540,6 +541,13 @@ function DirectBar({ editor, snap, guiding, issue }: { editor: ReportEditor; sna
             <button onMouseDown={keepFocus} onClick={addThen(() => editor.setChapterJoined(id, !chapterJoined))}>
               {chapterJoined ? Icon.pageBreak : Icon.moveUp}
               <span>{chapterJoined ? '次のページへ' : '前に詰める'}</span>
+            </button>
+          )}
+          {/* 中見出し ⇄ 小見出し（消して入れ直さずに段を変える。届いた声 1217-001。mockups/v145 案A） */}
+          {snap.editingKind === 'subheading' && id && (
+            <button onMouseDown={keepFocus} onClick={addThen(() => editor.setSubheadingLevel(id, !minorHeading))}>
+              {minorHeading ? Icon.heading2 : Icon.heading3}
+              <span>{minorHeading ? '中見出しに' : '小見出しに'}</span>
             </button>
           )}
           {removable && id && (

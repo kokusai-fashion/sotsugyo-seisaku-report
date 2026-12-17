@@ -46,6 +46,7 @@ import { useTokenRenewal } from './app/useTokenRenewal'
 import { useDrivePdf } from './app/useDrivePdf'
 import { usePdfCopy } from './app/usePdfCopy'
 import { usePdfTexts } from './app/usePdfTexts'
+import { useMinorRestore } from './app/useMinorRestore'
 import { useAutosave } from './app/useAutosave'
 import { usePanelWidths } from './app/usePanelWidths'
 import { WordImportDialog, WordTodoCard } from './app/WordImport'
@@ -1181,6 +1182,13 @@ export default function App() {
     const r = editor?.getSnapshot().report
     if (!apartMode && marksCourse && lastPdf?.draft && r) pdfTexts.copyFromTeacher(r, lastPdf.at)
   }, [editor, pdfTexts, marksCourse, lastPdf?.at, lastPdf?.draft])
+  // 開き直すと小見出しが中見出しに戻っていた（〜2026-12-17。届いた声 1217-001）：先生のフォルダの写しに小見出しが残っていれば、戻す
+  // （どのコースでも。どちらの原稿で続けるかを決めたあと・ほかのタブで開いていないときだけ。app/useMinorRestore.ts。mockups/v145）
+  const restoreMinor = useMinorRestore(drive)
+  const settled = !gate && !driveDialog && !tabLock.locked && driveState?.status.kind !== 'conflict'
+  useEffect(() => {
+    if (!apartMode && editor && settled && lastPdf?.draft) restoreMinor(editor, lastPdf.at)
+  }, [editor, restoreMinor, settled, lastPdf?.at, lastPdf?.draft])
   const myCourse = snap ? findCourse(config, snap.report.basicInfo.courseId) : undefined
   const finalGate = snap ? finalGateOf(myCourse, checkStatus.status, snap.report.updatedAt) : ({ kind: 'off' } as const)
   // 抄録の欄の案内（許可を待つ・許可が出た）を、紙面に伝える

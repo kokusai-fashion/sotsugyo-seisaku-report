@@ -847,6 +847,7 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
     // 大見出し：次のページから始める ⇄ 前のページに詰める（コースで大見出しを詰めるときだけ。2番目からの大見出し。届いた声 1210-001 から。依頼者 2026-12-10 mockups/v140）
     const joinable = editingKind === 'chapter' && !template && editor.canJoinChapter(editingId)
     const joined = joinable && editor.chapterIsJoined(editingId)
+    const minor = editingKind === 'subheading' && editor.subheadingIsMinor(editingId)
     return (
       <div className="group ctx">
         <div className="ctx-label">この見出し</div>
@@ -856,7 +857,14 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
           ) : (
             <Tool label={'前に\n詰める'} icon={Icon.moveUp} once title="この大見出しを、前のページに続けて書く（改ページしない）" onClick={() => editor.setChapterJoined(editingId, true)} />
           ))}
-        <Tool label="削除" icon={Icon.remove} danger title={editingKind === 'chapter' ? 'この大見出しを削除（中の段落なども消えます）' : 'この中見出しを削除'} onClick={remove} />
+        {/* 中見出し ⇄ 小見出し（消して入れ直さずに段を変える。開き直すと小見出しが中見出しに戻っていた：届いた声 1217-001。mockups/v145 案A） */}
+        {editingKind === 'subheading' &&
+          (minor ? (
+            <Tool label={'中見出し\nにする'} icon={Icon.heading2} once title="この小見出しを、中見出しにする（番号は自動で付きます）" onClick={() => editor.setSubheadingLevel(editingId, false)} />
+          ) : (
+            <Tool label={'小見出し\nにする'} icon={Icon.heading3} once title="この中見出しを、小見出しにする（（1）の番号は自動で付きます）" onClick={() => editor.setSubheadingLevel(editingId, true)} />
+          ))}
+        <Tool label="削除" icon={Icon.remove} danger title={editingKind === 'chapter' ? 'この大見出しを削除（中の段落なども消えます）' : minor ? 'この小見出しを削除' : 'この中見出しを削除'} onClick={remove} />
       </div>
     )
   }
