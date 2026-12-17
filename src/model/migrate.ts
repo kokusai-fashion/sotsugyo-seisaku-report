@@ -30,7 +30,15 @@ function migrateInline(content: unknown): InlineNode[] {
 }
 
 function migrateParagraph(b: Raw): ParagraphBlock {
-  return { type: 'paragraph', id: idOf(b, 'p'), content: migrateInline(b.content), ...(typeof b.hint === 'string' ? { hint: b.hint } : {}) }
+  return {
+    type: 'paragraph',
+    id: idOf(b, 'p'),
+    content: migrateInline(b.content),
+    ...(typeof b.hint === 'string' ? { hint: b.hint } : {}),
+    // ひな形の書き出しの文の印（開き直すと消えていた：書き出しのままの段落を、セルフチェックが数えなくなっていた）
+    ...(typeof b.starter === 'string' ? { starter: b.starter } : {}),
+    ...(b.prefilled === true ? { prefilled: true as const } : {}),
+  }
 }
 
 /** 本文の部品。知らない種類は捨てる。前の版の素材表（決まった3列）は、行と列を足せる表にする */
@@ -39,7 +47,8 @@ function migrateBlock(b: Raw): BodyBlock | null {
     case 'paragraph':
       return migrateParagraph(b)
     case 'subheading':
-      return { type: 'subheading', id: idOf(b, 's'), title: str(b.title) }
+      // 小見出し（level 3）を残す。2026-11-03 に小見出しを足したときから、開き直すと中見出しに戻っていた（届いた声 1217-001：章立てが毎回ずれる）
+      return { type: 'subheading', id: idOf(b, 's'), title: str(b.title), ...(b.level === 3 ? { level: 3 as const } : {}) }
     case 'pageBreak':
       return { type: 'pageBreak', id: idOf(b, 'pb') }
     case 'figureRow':

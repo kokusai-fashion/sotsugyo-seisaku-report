@@ -94,6 +94,24 @@ await withEdge(async (browser) => {
   })
   check('目次に「（1）型紙」「（2）縫製」が出て、中見出しより右に下がる', toc.texts.join('|') === '（1）型紙|（2）縫製' && toc.minorLeft !== null && toc.subLeft !== null && toc.minorLeft > toc.subLeft + 10, JSON.stringify(toc))
 
+  // ---- 開き直しても小見出しのまま（2026-11-03 から、開き直すと中見出しに戻っていた：届いた声 1217-001） ----
+  await page.evaluate(() => window.__editor.commitEditing())
+  // この端末への保存を待つ（入れ物の原稿に小見出しが入るまで）
+  await page.waitForFunction(async () => {
+    const { storedReport } = await window.__import('model/storage.ts')
+    const r = await storedReport()
+    return !!r && JSON.stringify(r).includes('縫製')
+  }, { timeout: 30000 }).catch(() => {})
+  await page.reload({ waitUntil: 'networkidle0' })
+  await ready()
+  const reopened = await page.evaluate((ids) => {
+    const all = window.__editor.getSnapshot().report.body.flatMap((c) => c.blocks)
+    return ids.map((id) => all.find((b) => b.id === id)).map((b) => (b ? { title: b.title, level: b.level ?? null } : null))
+  }, added.map((b) => b.id))
+  // 開き直すと、最後に見ていた目次のページが出る（目次の小見出しの行か、紙面の小見出し）
+  const paperAgain = await page.evaluate(() => [...document.querySelectorAll('.page-viewport .toc .toc-sub.minor, .page-viewport h2.subheading.minor')].map((h) => h.textContent.trim()))
+  check('閉じて開き直しても、小見出しのまま（level 3。紙面にも「（1）型紙」）', reopened.every((b) => b?.level === 3) && paperAgain.join('|').includes('（1）型紙'), JSON.stringify({ reopened, paperAgain }))
+
   // ---- 削除の知らせは「小見出し」 ----
   const minorId = added[0].id
   await editAt(minorId)

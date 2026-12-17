@@ -112,6 +112,32 @@ describe('下書きのひな形', () => {
 })
 
 describe('migrateReport', () => {
+  it('小見出し（level 3）と、ひな形の書き出しの文の印を、開き直しても残す（届いた声 1217-001）', () => {
+    const raw = {
+      formatVersion: 2,
+      basicInfo: { name: '文化　花子' },
+      body: [
+        {
+          id: 'c1',
+          title: '制作',
+          blocks: [
+            { type: 'subheading', id: 's1', title: '焚き火' },
+            { type: 'subheading', id: 's2', title: '企画立案', level: 3 },
+            { type: 'subheading', id: 's3', title: 'ほか', level: 2 },
+            { type: 'paragraph', id: 'p1', content: [{ type: 'text', text: '本作品は' }], hint: '何を作ったか', starter: '本作品は' },
+          ],
+        },
+      ],
+    }
+    const blocks = migrateReport(raw).body[0].blocks
+    expect(blocks[0]).toEqual({ type: 'subheading', id: 's1', title: '焚き火' })
+    expect(blocks[1]).toEqual({ type: 'subheading', id: 's2', title: '企画立案', level: 3 })
+    expect(blocks[2]).toEqual({ type: 'subheading', id: 's3', title: 'ほか' })
+    expect(blocks[3]).toMatchObject({ type: 'paragraph', id: 'p1', hint: '何を作ったか', starter: '本作品は' })
+    // 保存して読み直しても同じ（2回目で変わらない）
+    expect(migrateReport(JSON.parse(JSON.stringify(migrateReport(raw)))).body).toEqual(migrateReport(raw).body)
+  })
+
   it('欠けている項目を既定値で補う', () => {
     const r = migrateReport({ formatVersion: 1, body: [], basicInfo: { name: '文化 花子' } })
     expect(r.basicInfo).toEqual({ studentId: '', name: '文化 花子', courseId: '', subtitleInput: '' })
