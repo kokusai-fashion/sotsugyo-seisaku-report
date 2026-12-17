@@ -177,6 +177,8 @@ interface Props {
   onStart?: () => void
   /** PDF ができたとき（作り直さずに、同じ PDF の控えを先生のドライブのフォルダに送る。app/usePdfCopy.ts。自分のドライブにも置く。app/useDrivePdf.ts） */
   onBuilt?: (pdf: BuiltPdf, errors: PdfErrors) => void
+  /** 確かめ用の PDF（ページを選んだ・色を付けた）ができたとき（先生のフォルダには原稿の写しだけを送る：usePdfCopy の onChecked） */
+  onChecked?: () => void
   /** 自分のドライブの「卒業制作報告書」フォルダにも置いている途中・置いた（できた窓に1行で出す。置かないときは null） */
   drivePdf?: DrivePdfState
   /** ページを読み込み直す（書いたものを保存してから。PDF を作る部品を読み込めなかったとき。App.tsx の reloadTool） */
@@ -297,7 +299,7 @@ function NotYetList({ rows, editor, onClose }: { rows: ProgressRow[]; editor: Re
   )
 }
 
-export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, drivePdf = null, onReload, finalGate = { kind: 'off' }, loadPdfTexts }: Props) {
+export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, onChecked, drivePdf = null, onReload, finalGate = { kind: 'off' }, loadPdfTexts }: Props) {
   // 残っている直すところ（書いた文の間違い。要確認も含む）と、まだのところ（まだの行。抄録の「先生の許可のあと」は数えない）。右の欄と同じ分け方
   const { rows, fixes } = checkSummary(snap, config)
   const notYet = rows.filter((r) => r.state === 'todo')
@@ -520,8 +522,10 @@ export function ExportDialog({ editor, snap, config, onClose, onStart, onBuilt, 
       if (controller.signal.aborted) return
       setPhase({ kind: 'done', pdf, saved: '', partial: chosen, colored: from ? dayLabel(from.at) : null })
       if (mode === 'download') save(pdf)
-      // 保存を始めてから、先生のフォルダへの控えを送り、自分のドライブにも置く（後ろで。保存・共有を待たせない）。確かめ用の PDF は送らない
+      // 保存を始めてから、先生のフォルダへの控えを送り、自分のドライブにも置く（後ろで。保存・共有を待たせない）。確かめ用の PDF は送らず、
+      // 原稿の写しだけを送る（点検表の「原稿」で、いまの原稿が見えるように：依頼者の選択 2026-12-17）
       if (!trial) onBuilt?.(pdf, errors)
+      else onChecked?.()
     } catch (e) {
       // 「やめる」で止めたときは、最初の画面に戻っている
       if (controller.signal.aborted) return

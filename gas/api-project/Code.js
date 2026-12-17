@@ -1033,6 +1033,8 @@ function lastPdfOf_(found) {
 /**
  * 学生のツールから届く（原稿の写しのない学生の、今の原稿の写し。PDF を作ったことがあり、名簿に写しがないとき、ツールが開いたときに1回）：
  * { action: 'draftCopy', token, year, studentId, draft（JSON の文字） }。名簿の「原稿の写し」がまだ空のときだけ置く（PDF を作ったときの写しを上書きしない）。
+ * kind: 'check'：確かめ用の PDF（ページを選んだ・色を付けた）を作ったときの写し。前の写しがあっても新しくする（PDF の控えと「最新 PDF」は変えない。
+ * 抄録のページだけを PDF にして出した学生の抄録が、点検表の「原稿」で見えなかった：依頼者の選択 2026-12-17）。PDF を作ったことのない学生には置かない（「原稿」が出ないため）。
  * 教職員の試しは置かない（点検表に載らないため）
  */
 function draftCopy_(request) {
@@ -1045,18 +1047,20 @@ function draftCopy_(request) {
   if (!folderId) return { ok: false, error: 'PDF の控えを置くフォルダが未設定' }
   const roster = SpreadsheetApp.openById(sheetId_()).getSheetByName(SHEET_ROSTER)
   const found = roster ? rosterRow_(roster, year, who.key) : null
+  const check = request.kind === 'check'
   const last = lastPdfOf_(found)
-  if (!last || last.draft) return { ok: true, saved: false }
+  if (!last || (last.draft && !check)) return { ok: true, saved: false }
   const name = [found.values[ROSTER.familyName], found.values[ROSTER.givenName]].map((v) => String(v === undefined || v === null ? '' : v)).join('')
   const config = who.config
   // ファイルの鍵は、PDF を作ったときの写しと同じ（年度と学籍番号。同じファイルになる）
-  const draftId = saveDraft_(folderId, year, draftFileName_(pdfFileName_(who.key, name, config && config.reportName, false)), year + ':' + who.key, request.draft, draftDescription_('ツールを開いたとき', who.email))
+  const draftId = saveDraft_(folderId, year, draftFileName_(pdfFileName_(who.key, name, config && config.reportName, false)), year + ':' + who.key, request.draft, draftDescription_(check ? '確かめ用の PDF を作ったとき' : 'ツールを開いたとき', who.email))
   return withLock_(() => {
     // 置いている間に、PDF を作ったときの写しが届いていたら、そちらのまま（同じファイルなので、中身は届いた順の新しい方）
     const sheet = sheetWithHeader_(SHEET_ROSTER, ROSTER_HEADER)
     const again = rosterRow_(sheet, year, who.key)
     const now = lastPdfOf_(again)
-    if (!now || now.draft) return { ok: true, saved: false }
+    if (!now) return { ok: true, saved: false }
+    if (now.draft) return { ok: true, saved: check }
     sheet.getRange(again.index, ROSTER.draftId + 1).setValue(text_(draftId))
     return { ok: true, saved: true }
   })

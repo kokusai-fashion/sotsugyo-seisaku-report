@@ -1523,6 +1523,10 @@ export default function App() {
           snap={snap}
           config={config}
           onStart={pdfCopy.onStart}
+          // 確かめ用の PDF：原稿の写しだけを先生のフォルダへ（原稿の写しを見ているときは送らない）
+          onChecked={() => {
+            if (!copyMode) pdfCopy.onChecked(editor.getSnapshot().report)
+          }}
           onBuilt={(pdf, errors) => {
             pdfCopy.onBuilt(pdf, editor.getSnapshot().report, errors)
             drivePdf.onBuilt(pdf)

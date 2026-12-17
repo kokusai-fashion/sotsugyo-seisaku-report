@@ -98,5 +98,5 @@ export function isCopyMessage(data: unknown): data is { source: typeof FROM_ADMI
 export function copyWhen(copy: Pick<DraftCopy, 'kind' | 'at'>): string {
   const d = new Date(copy.at)
   const time = `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`
-  return copy.kind === 'pdf' ? `${time} に PDF を作ったとき` : `${time} にツールを開いたとき`
+  return copy.kind === 'pdf' ? `${time} に PDF を作ったとき` : copy.kind === 'check' ? `${time} に確かめ用の PDF を作ったとき` : `${time} にツールを開いたとき`
 }

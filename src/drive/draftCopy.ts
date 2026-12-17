@@ -7,6 +7,8 @@ import type { Report } from '../model/types'
  * PDF の崩れの理由（見出しのすぐ下の改ページなど）を確かめるためのもの。
  * - 学生が PDF を作るたびに、PDF の控えと一緒に送る（いちばん新しいものだけ。学生の画面には何も出さない：PDF の控えと同じ）
  * - 写しがまだない学生（この仕組みの前に PDF を作った）は、次にツールを開いたときに1回だけ送る（kind: 'open'）
+ * - ページを選んだ・色を付けた確かめ用の PDF を作ったときも、写しだけを送る（kind: 'check'。PDF の控えは送らない。点検表の「最新 PDF」は
+ *   すべてのページで作った最後の PDF のまま。抄録のページだけを PDF にして出した学生の抄録が、先生の側に見えなかった：依頼者の選択 2026-12-17）
  * - 写真は送らない。写真の大きさ（画素）だけを送り、見るときは同じ大きさの灰色の枠にする（ページの割り付けは PDF と同じになる）
  */
 
@@ -15,8 +17,8 @@ export const DRAFT_COPY_VERSION = 1
 /** 写しの文字数の上限（窓口の上限と同じ。ふつうは数十 KB。超えたら送らない） */
 export const DRAFT_COPY_MAX_CHARS = 3_000_000
 
-/** いつの写しか：PDF を作ったとき・開いたとき（写しのない学生が、次に開いたときに1回） */
-export type DraftCopyKind = 'pdf' | 'open'
+/** いつの写しか：PDF を作ったとき・開いたとき（写しのない学生が、次に開いたときに1回）・確かめ用の PDF を作ったとき */
+export type DraftCopyKind = 'pdf' | 'open' | 'check'
 
 /** 写真の大きさ（画素） */
 export interface DraftImageSize {
@@ -67,7 +69,7 @@ export function readDraftCopy(raw: unknown): DraftCopy | null {
       return null
     }
   }
-  if (!isObj(value) || value.v !== DRAFT_COPY_VERSION || (value.kind !== 'pdf' && value.kind !== 'open') || typeof value.at !== 'string' || isNaN(Date.parse(value.at)) || !Array.isArray(value.images)) return null
+  if (!isObj(value) || value.v !== DRAFT_COPY_VERSION || (value.kind !== 'pdf' && value.kind !== 'open' && value.kind !== 'check') || typeof value.at !== 'string' || isNaN(Date.parse(value.at)) || !Array.isArray(value.images)) return null
   const images: DraftImageSize[] = []
   for (const img of value.images) {
     if (!isObj(img) || typeof img.id !== 'string' || !IMAGE_ID.test(img.id)) return null

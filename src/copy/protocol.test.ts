@@ -44,6 +44,7 @@ describe('原稿の写し（点検表の「原稿」）のやり取り', () => {
   it('上の帯の「いつの原稿か」：PDF を作ったとき・ツールを開いたとき', () => {
     expect(copyWhen({ kind: 'pdf', at: new Date(2026, 11, 10, 14, 5).toISOString() })).toBe('12月10日 14:05 に PDF を作ったとき')
     expect(copyWhen({ kind: 'open', at: new Date(2026, 0, 9, 9, 0).toISOString() })).toBe('1月9日 9:00 にツールを開いたとき')
+    expect(copyWhen({ kind: 'check', at: new Date(2026, 11, 17, 18, 30).toISOString() })).toBe('12月17日 18:30 に確かめ用の PDF を作ったとき')
   })
 
   it('ふだん（?copy=1 でない）は、この端末に保存する名前を変えない', () => {

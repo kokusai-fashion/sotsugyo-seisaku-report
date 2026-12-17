@@ -32,6 +32,10 @@ describe('原稿の写し（点検表の「原稿」：mockups/v137）', () => {
     const text = draftCopyText(copy)!
     expect(readDraftCopy(text)).toEqual(copy)
     expect(readDraftCopy(JSON.parse(text))).toEqual(copy)
+    // 確かめ用の PDF を作ったときの写し（kind: check）も読める。知らない種類は読まない
+    const check = draftCopyOf(sampleReport(), [], 'check', AT)
+    expect(readDraftCopy(draftCopyText(check))).toEqual(check)
+    expect(readDraftCopy({ ...check, kind: 'other' })).toBeNull()
   })
 
   it('大きすぎる写しは送らない（窓口の上限と同じ 300万字）', () => {

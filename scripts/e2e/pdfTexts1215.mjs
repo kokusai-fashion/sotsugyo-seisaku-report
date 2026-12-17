@@ -2,6 +2,7 @@
 // 色付けより先に、覚えるところだけを公開する：依頼者 2026-12-15）。これだけを流すときは node scripts/e2e/run.mjs pdfTexts1215
 // - この端末の入れ物（原稿とは別の名前 pdfTexts）に覚える。原稿（updatedAt・元に戻す）は変えない。学生の画面には何も出さない
 // - ページを選んで作った確かめ用の PDF では覚えない。同じ日にもう一度作ったら、その日の分を新しくする
+//   （確かめ用の PDF を作ったときは、先生のフォルダに原稿の写しだけを送る：依頼者の選択 2026-12-17）
 // - ドライブにログインしているときは、「卒業制作報告書」フォルダの別のファイル（PDFを作ったときの文（ツール用）.json）にも置き、
 //   ほかの端末で作った PDF の分と合わせる（ファイルは1つのまま）
 // - 「この端末から原稿を消す」と一緒に消える
@@ -211,6 +212,25 @@ await withEdge(async (browser) => {
     const files = textFiles()
     const latest = JSON.parse(files[0].content.toString('utf8'))
     check('続けて作っても、ドライブのファイルは1つのまま（その日の分を新しくする）', files.length === 1 && latest.list.length === 2 && Object.values(latest.list[0].texts).includes('ドライブで続けて直した文。'), JSON.stringify({ files: files.length, list: latest.list.map((t) => t.at) }))
+
+    // ページを選んで作った確かめ用の PDF：PDF の控えは送らず、原稿の写しだけを先生のフォルダへ（kind: check。依頼者の選択 2026-12-17：
+    // 抄録のページだけを PDF にして出した学生の抄録が、点検表の「原稿」で見えなかった）
+    await editFirst(page, '抄録を書いたあとの文。')
+    await sleep(600)
+    const pdfsBefore = drive.pdfCopies.length
+    await makePdf(page, '1')
+    const sentCheck = await until(() => drive.apiPosts.some((p) => p.action === 'draftCopy' && p.kind === 'check'), 30000)
+    await sleep(1500)
+    const checkPost = drive.apiPosts.find((p) => p.action === 'draftCopy' && p.kind === 'check') ?? {}
+    let checkCopy = null
+    try {
+      checkCopy = JSON.parse(checkPost.draft)
+    } catch {}
+    check(
+      'ページを選んで作った確かめ用の PDF：PDF の控えは送らず、いまの原稿の写しだけを送る（kind: check）',
+      sentCheck && drive.pdfCopies.length === pdfsBefore && checkCopy?.kind === 'check' && JSON.stringify(checkCopy.report).includes('抄録を書いたあとの文。') && checkPost.studentId === studentId && !!checkPost.token,
+      JSON.stringify({ sent: sentCheck, pdfs: drive.pdfCopies.length - pdfsBefore, kind: checkCopy?.kind }),
+    )
     await context.close()
   }
 

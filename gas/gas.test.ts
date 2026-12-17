@@ -2449,6 +2449,20 @@ describe('先生の許可の仕組み（学生の名簿・点検表。docs/設�
     expect(sendPdf(1, { draft: draftOf('PDF のとき') })).toEqual({ ok: true })
     expect(drafts()).toHaveLength(2)
     expect(titleIn(later.id)).toBe('PDF のとき')
+    // 確かめ用の PDF を作ったときの写し（kind: check。依頼者の選択 2026-12-17）：前の写しがあっても新しくする。PDF の控え・最新 PDF は変えない
+    const pdfBefore = rosterOf(0)[8]
+    expect(sendDraft(0, draftOf('抄録だけの PDF のとき'), { kind: 'check' })).toEqual({ ok: true, saved: true })
+    expect(drafts()).toHaveLength(2)
+    expect(titleIn(first.id)).toBe('抄録だけの PDF のとき')
+    expect(drive.items.get(first.id)!.description).toContain('確かめ用の PDF を作ったとき')
+    expect(rosterOf(0)[8]).toBe(pdfBefore)
+    expect(rosterOf(0)[15]).toBe(first.id)
+    // そのあと、すべてのページで PDF を作ったら、その写しになる
+    expect(sendPdf(0, { draft: draftOf('制作') })).toEqual({ ok: true })
+    expect(titleIn(first.id)).toBe('制作')
+    expect(drive.items.get(first.id)!.description).toContain('PDF を作ったとき')
+    // PDF を作ったことのない学生には、確かめ用でも置かない
+    expect(sendDraft(2, draftOf('x'), { kind: 'check' })).toEqual({ ok: true, saved: false })
     // 置かない：もう写しがある・PDF がまだない・教職員の試し
     expect(sendDraft(0, draftOf('x'))).toEqual({ ok: true, saved: false })
     expect(sendDraft(2, draftOf('x'))).toEqual({ ok: true, saved: false })

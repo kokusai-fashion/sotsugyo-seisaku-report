@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { postStudentApi } from '../drive/checkStatus'
 import type { DriveSync } from '../drive/driveSync'
-import { draftCopyOf, draftCopyText } from '../drive/draftCopy'
+import { draftCopyOf, draftCopyText, type DraftCopyKind } from '../drive/draftCopy'
 import { PDF_COPY_MAX_BYTES, pdfCopyPayload, postPdfCopy, type PdfErrors } from '../drive/pdfCopy'
 import { allImages } from '../model/storage'
 import type { Report } from '../model/types'
@@ -10,9 +11,9 @@ import type { BuiltPdf } from '../pdf/exportPdf'
 const API_URL = import.meta.env.VITE_CONFIG_API_URL as string | undefined
 
 /** PDF を作ったときの原稿の写し（drive/draftCopy.ts。写真は大きさだけ）。作れなければ null（PDF の控えだけ送る） */
-async function draftText(report: Report): Promise<string | null> {
+async function draftText(report: Report, kind: DraftCopyKind = 'pdf'): Promise<string | null> {
   try {
-    return draftCopyText(draftCopyOf(report, await allImages(), 'pdf'))
+    return draftCopyText(draftCopyOf(report, await allImages(), kind))
   } catch (e) {
     console.warn('原稿の写しを作れませんでした：', e instanceof Error ? e.message : e)
     return null
@@ -27,6 +28,8 @@ async function draftText(report: Report): Promise<string | null> {
  * - onBuilt：PDF ができたとき。後ろで送る（保存・共有を待たせない）。許可が切れていたら、ログインし直すまで待つ（いちばん新しい PDF だけ）。
  *   作ったときに残っていたエラーも一緒に送る（点検表の「知らせ」の「エラー 3件」）
  * - onClosed：PDF の窓を閉じたとき。許可が切れて待っていたら、「もう一度ログイン」の窓を出す
+ * - onChecked：確かめ用の PDF（ページを選んだ・色を付けた）ができたとき。PDF は送らず、原稿の写しだけを送る（kind: 'check'。依頼者の選択 2026-12-17：
+ *   抄録のページだけを PDF にして出した学生の抄録が、点検表の「原稿」で見えなかった）。許可が切れていたら送らない（次に PDF を作ったときに届く）
  */
 export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
   /** 許可が切れていて、まだ送れていない控え */
@@ -65,6 +68,19 @@ export function usePdfCopy(drive: DriveSync | null, enabled: boolean) {
       },
       onClosed: () => {
         if (waiting.current) drive?.noticeExpired()
+      },
+      onChecked: (report: Report) => {
+        if (!drive || !API_URL || !enabledRef.current) return
+        void (async () => {
+          try {
+            const token = await drive.copyToken()
+            const draft = token ? await draftText(report, 'check') : null
+            if (!token || !draft) return
+            await postStudentApi(API_URL, { action: 'draftCopy', kind: 'check', token: token.accessToken, year: report.fiscalYear, studentId: report.basicInfo.studentId.trim(), draft })
+          } catch (e) {
+            console.warn('確かめ用の PDF の原稿の写しを送れませんでした：', e instanceof Error ? e.message : e)
+          }
+        })()
       },
       /** 許可が使えるようになったら（ログインし直した）、待っていた控えを送る */
       retry: () => {
