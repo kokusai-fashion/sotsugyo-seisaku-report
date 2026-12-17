@@ -166,6 +166,54 @@ function migratePhotos(photos: unknown): WorkPhotoPage[] {
   return pages.length ? pages : [{ layout: 1, imageIds: [] }]
 }
 
+/**
+ * 同じ ID の部品（段落・見出し・図・表・表の行とマスなど）が2つ以上あれば、2つ目からに新しい ID を付ける（中身・並びはそのまま）。
+ * 同じ ID の段落が本文の2か所に入っていた原稿があり、片方を消すともう片方も消え、片方を直すともう片方も変わっていた
+ * （届いた声 1217-002：3〜4ページの段落が6ページにもあって消せない。2026-12-07 にできていた）。新しい ID は決まった形（元の ID-2 など）で、
+ * 何度読み込んでも同じになる。同じ ID がなければ、同じ原稿をそのまま返す
+ */
+export function withUniqueIds(report: Report): Report {
+  // 原稿にある ID を先に全部集める（新しい ID が、あとに出てくるほかの部品の ID と重ならないように）
+  const all = new Set<string>(report.abstract.paragraphs.map((p) => p.id))
+  for (const c of report.body) {
+    all.add(c.id)
+    for (const b of c.blocks) {
+      all.add(b.id)
+      if (b.type === 'figureRow') for (const f of b.figures) all.add(f.id)
+      if (b.type === 'table') for (const r of b.rows) {
+        all.add(r.id)
+        for (const cell of r.cells) all.add(cell.id)
+      }
+    }
+  }
+  const seen = new Set<string>()
+  let changed = false
+  const unique = (id: string): string => {
+    if (!seen.has(id)) {
+      seen.add(id)
+      return id
+    }
+    changed = true
+    let n = 2
+    while (all.has(`${id}-${n}`)) n += 1
+    all.add(`${id}-${n}`)
+    seen.add(`${id}-${n}`)
+    return `${id}-${n}`
+  }
+  const abstract = { ...report.abstract, paragraphs: report.abstract.paragraphs.map((p) => ({ ...p, id: unique(p.id) })) }
+  const body = report.body.map((c) => ({
+    ...c,
+    id: unique(c.id),
+    blocks: c.blocks.map((b): BodyBlock => {
+      const id = unique(b.id)
+      if (b.type === 'figureRow') return { ...b, id, figures: b.figures.map((f) => ({ ...f, id: unique(f.id) })) }
+      if (b.type === 'table') return { ...b, id, rows: b.rows.map((r) => ({ ...r, id: unique(r.id), cells: r.cells.map((cell) => ({ ...cell, id: unique(cell.id) })) })) }
+      return { ...b, id }
+    }),
+  }))
+  return changed ? { ...report, abstract, body } : report
+}
+
 export function migrateReport(input: unknown): Report {
   if (!input || typeof input !== 'object') throw new UnsupportedDataError('報告書のデータではありません')
   const raw = input as Raw
@@ -177,7 +225,7 @@ export function migrateReport(input: unknown): Report {
 
   const basic = (raw.basicInfo ?? {}) as Raw
   const abstract = (raw.abstract ?? {}) as Raw
-  return {
+  return withUniqueIds({
     formatVersion: DATA_FORMAT_VERSION,
     fiscalYear: typeof raw.fiscalYear === 'number' ? raw.fiscalYear : 0,
     basicInfo: {
@@ -197,5 +245,5 @@ export function migrateReport(input: unknown): Report {
     ...(raw.wordLater === true ? { wordLater: true } : {}),
     workPhotos: migratePhotos(raw.workPhotos),
     updatedAt: str(raw.updatedAt) || new Date().toISOString(),
-  }
+  })
 }

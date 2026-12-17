@@ -138,6 +138,41 @@ describe('migrateReport', () => {
     expect(migrateReport(JSON.parse(JSON.stringify(migrateReport(raw)))).body).toEqual(migrateReport(raw).body)
   })
 
+  it('同じ ID の段落・図が2か所にあれば、2つ目からに新しい ID を付ける（片方だけ消せる・直せる。届いた声 1217-002）', () => {
+    const para = { type: 'paragraph', id: 'p5', content: [{ type: 'text', text: '装飾には、ビーズを縫い付けた（' }, { type: 'ref', targetId: 'f1' }, { type: 'text', text: '）。' }] }
+    const raw = {
+      formatVersion: 2,
+      basicInfo: { name: '文化　花子' },
+      body: [
+        {
+          id: 'c1',
+          title: '制作過程',
+          blocks: [
+            para,
+            { type: 'figureRow', id: 'g1', figures: [{ id: 'f1', imageId: 'i1', caption: 'スカート' }] },
+            { type: 'pageBreak', id: 'pb1' },
+            para,
+            { type: 'figureRow', id: 'g1', figures: [{ id: 'f1', imageId: 'i1', caption: 'スカート' }] },
+          ],
+        },
+        { id: 'c2', title: 'まとめ', blocks: [{ type: 'paragraph', id: 'p5-2', content: [{ type: 'text', text: '楽しかった。' }] }] },
+      ],
+    }
+    const r = migrateReport(raw)
+    const ids = r.body.flatMap((c) => c.blocks.map((b) => b.id))
+    expect(ids).toEqual(['p5', 'g1', 'pb1', 'p5-3', 'g1-2', 'p5-2'])
+    expect(new Set(ids).size).toBe(ids.length)
+    // 図の ID も重ならない。中身・並び・参照はそのまま（参照は1つ目の図を指す）
+    const rows = r.body[0].blocks.filter((b) => b.type === 'figureRow')
+    expect(rows.map((b) => (b.type === 'figureRow' ? b.figures[0].id : ''))).toEqual(['f1', 'f1-2'])
+    expect(r.body[0].blocks[3]).toMatchObject({ type: 'paragraph', content: para.content })
+    // 保存して読み直しても同じ（2回目で変わらない）
+    expect(migrateReport(JSON.parse(JSON.stringify(r))).body).toEqual(r.body)
+    // 同じ ID がない原稿は、そのまま
+    const plain = migrateReport({ formatVersion: 2, body: [{ id: 'c1', title: 'a', blocks: [{ type: 'paragraph', id: 'p1', content: [] }] }] })
+    expect(plain.body[0].blocks[0].id).toBe('p1')
+  })
+
   it('欠けている項目を既定値で補う', () => {
     const r = migrateReport({ formatVersion: 1, body: [], basicInfo: { name: '文化 花子' } })
     expect(r.basicInfo).toEqual({ studentId: '', name: '文化 花子', courseId: '', subtitleInput: '' })
