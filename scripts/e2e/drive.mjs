@@ -386,6 +386,33 @@ await withEdge(async (browser) => {
   check('ドライブの原稿を選ぶと、別の端末で書いた内容になる', (await nameOn(pc.page)) === '文化　次郎')
   check('選ばなかった原稿は、自動の控えに残る', (await snapshotsOf(pc.page)).includes('パソコンで書いた'))
 
+  // ---- 別の端末が後から保存していて、この端末に古い原稿が残っているとき：原稿の写しは、ドライブの原稿に替わってから送る ----
+  // （ログインしてすぐ点検表に聞いていて、ドライブの原稿と比べている間に、この端末の古い原稿（本文が空）を写しとして送っていた：2026-12-17）
+  {
+    await setInfo(phone.page, { subtitleInput: 'スマホであとから書いた' })
+    await until(() => drive.report()?.report.basicInfo.subtitleInput === 'スマホであとから書いた', 30000)
+    const draftPosts = () => drive.apiPosts.filter((p) => p.action === 'draftCopy')
+    const before = draftPosts().length
+    drive.lastPdf = { at: new Date().toISOString(), errorsKnown: true, draft: false }
+    // ドライブの返事を遅くする（比べている間に、点検表の答えが先に届く）
+    drive.delay = 1500
+    await pc.page.reload({ waitUntil: 'domcontentloaded' })
+    const sent = await until(() => draftPosts().length > before, 90000)
+    drive.delay = 0
+    await editorReady(pc.page)
+    await gateClosed(pc.page)
+    let copy = null
+    try {
+      copy = JSON.parse(draftPosts().at(-1)?.draft ?? '')
+    } catch {}
+    check(
+      '別の端末が後から保存していて、この端末の原稿が古いとき：原稿の写しは、ドライブの原稿に替わってから送る（古い原稿を送らない）',
+      sent && draftPosts().length === before + 1 && copy?.kind === 'open' && copy?.report?.basicInfo?.subtitleInput === 'スマホであとから書いた' && (await pc.page.evaluate(() => window.__editor.getSnapshot().report.basicInfo.subtitleInput)) === 'スマホであとから書いた',
+      JSON.stringify({ sent, count: draftPosts().length - before, subtitle: copy?.report?.basicInfo?.subtitleInput }),
+    )
+    drive.lastPdf = null
+  }
+
   // ---- 1時間たって許可が切れたとき ----
   drive.failNext = 401
   await setInfo(pc.page, { subtitleInput: '許可が切れたあと' })

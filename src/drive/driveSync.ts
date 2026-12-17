@@ -115,6 +115,12 @@ export type DriveStatus =
 export interface DriveState {
   email: string | null
   status: DriveStatus
+  /**
+   * どの原稿で始めるかが決まって、ドライブへの保存を始めた（activate のあと）。ログインしただけ（ドライブの原稿と比べている途中・
+   * どちらで続けるかを聞いている途中）は false。点検表に聞く・写しを送るのは、これが true になってから（app/useCheckStatus.ts。
+   * 前は、ログインしてすぐ聞いていて、この端末に残っていた古い原稿を「ツールを開いたとき」の写しとして送ることがあった：2026-12-17）
+   */
+  started?: boolean
 }
 
 // ---- ブラウザに覚えておくもの（使えなくても動くようにする） ----
@@ -668,6 +674,7 @@ export class DriveSync {
   /** 始める（ここから、原稿が変わるたびにドライブに送る）。upload：この端末の原稿（とドライブにない写真）を、すぐ送る */
   activate(upload?: Report): void {
     this.active = true
+    if (!this.state.started) this.set({ started: true })
     if (this.state.status.kind === 'idle' && this.lastSaved) this.setStatus({ kind: 'saved', at: this.lastSaved })
     if (upload && this.link) {
       this.pending = upload
@@ -854,6 +861,7 @@ export class DriveSync {
   forgetLink(): void {
     this.link = null
     this.active = false
+    if (this.state.started) this.set({ started: false })
     writeLink(null)
   }
 

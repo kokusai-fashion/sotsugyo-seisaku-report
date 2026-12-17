@@ -1156,9 +1156,10 @@ export default function App() {
   // 先生の許可の仕組み（点検表）：自分の行を読む・学生の名簿に入れる（ログインして使っているときだけ。docs/設計_許可の仕組み.md）
   // 先生が管理ページで直した所属を受け取る（そのコースに登録してある所属のときだけ。依頼者の選択 2026-11-09）
   // 前に作った PDF のエラーをあとから送るときの、今のエラー（紙面が組み上がって、ページの確かめが済むまでは null。依頼者の選択 2026-12-07）
+  // 聞くのは、どの原稿で始めるかが決まってから（ログインしてすぐ聞くと、この端末に残っていた古い原稿で、写しを送る・名簿に入れることがあった：2026-12-17）
   const checkStatus = useCheckStatus(
     drive,
-    !!driveState?.email,
+    !!driveState?.email && !!driveState?.started,
     !driveStopped,
     snap?.report ?? null,
     (group, at) => {
