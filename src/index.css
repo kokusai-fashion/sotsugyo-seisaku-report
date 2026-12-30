@@ -734,6 +734,15 @@ body.resizing .page-viewport { pointer-events: none; }
 .confirm-list { margin: 0 0 10px; padding: 8px 12px 8px 28px; border-radius: 8px; background: #f4f5f7; line-height: 1.7; }
 .confirm-buttons { justify-content: flex-end; margin-top: 14px; }
 .confirm-buttons button { min-height: 44px; padding: 0 18px; }
+/* 選ぶ窓：押すとどうなるかを、ボタンの中に書く（大見出しの「削除」。mockups/v146 案B） */
+.modal .ask-choices { display: grid; gap: 10px; }
+.modal .ask-choices button { display: block; width: 100%; box-sizing: border-box; min-height: 44px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); text-align: left; white-space: normal; }
+/* 押せる範囲を上下に広げない（間を押したときに、となりの「中身もすべて消す」にならないように） */
+.modal .ask-choices button::after { content: none; }
+.modal .ask-choices button b { display: block; font-size: 15.5px; color: var(--accent); }
+.modal .ask-choices button.danger b { color: var(--error); }
+.modal .ask-choices button small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.65; color: #4a4d54; }
+.confirm-body.after-choices p { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
 .modal button.danger-fill { background: var(--error); border-color: var(--error); color: #fff; font-weight: 700; }
 /* 表紙の学籍番号とアカウントが違うときの窓（mockups/v23 ③ 案A） */
 .modal .id-compare { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: #f6f4ef; font-size: 13.5px; overflow-wrap: anywhere; }

@@ -71,6 +71,12 @@ describe('元に戻して変わった所（そこへ移って光らせる）', (
     expect(undoOf((x) => ops.removeChapter(x, 'c2'))).toEqual({ kind: 'block', id: 'c2' })
   })
 
+  it('大見出しだけを消したのを戻すと、前の章の終わりではなく、その大見出し（届いた声 1230-001）', () => {
+    expect(undoOf((x) => ops.removeChapterTitle(x, 'c2'))).toEqual({ kind: 'block', id: 'c2' })
+    expect(noticeText({ kind: 'removed', what: '大見出しだけ' })).toBe('大見出しだけを消しました')
+    expect(noticeText({ kind: 'restored', what: '大見出しだけ' })).toBe('大見出しを戻しました')
+  })
+
   it('足した段落を元に戻すと（段落が消える）、その直前にあったもの', () => {
     const added = ops.paragraphAfter(r, 'f1', 'pn')!.report
     expect(changedPlace(added, r)).toEqual({ kind: 'group', id: 'r1' })

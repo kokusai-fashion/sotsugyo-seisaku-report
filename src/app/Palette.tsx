@@ -10,6 +10,7 @@ import { PHOTO_ARRANGEMENTS, photoGrid, photoPageName } from '../model/photos'
 import { COPIED_MS, ON_MAC, SELECTION_TEXTS, shortcut } from '../editor/selectionBar'
 import { Icon } from './icons'
 import { useAsk } from './ask'
+import { removeBlockAsked, UNDO_WORDS } from './removeAsked'
 import { TableSizeMenu } from './TableSize'
 import { TrimDialog, type TrimTarget } from './TrimDialog'
 import { ShapeFace, TableShapeSheet, TableShapeTool } from './tableShape'
@@ -806,10 +807,7 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
   if (!editingId) return null
   // 紙面でコピーしたまとまりがあるときの「貼り付け」（Ctrl+V と同じ。コピーしていないときは出さない）
   const paste = snap.pasteReady && <Tool label={SELECTION_TEXTS.paste.label} icon={Icon.paste} title={SELECTION_TEXTS.paste.title()} onClick={() => editor.pasteFromTool()} />
-  const remove = async () => {
-    if (editingKind === 'chapter' && editor.chapterWritten(editingId) && !(await ask.confirm('大見出しを削除すると、その中の中見出し・段落・図表もすべて消えます。削除しますか？\n（「元に戻す」で戻せます）', { ok: '削除する', danger: true }))) return
-    editor.removeBlock(editingId)
-  }
+  const remove = () => void removeBlockAsked(editor, ask, editingId, UNDO_WORDS.pc)
   if (editingKind === 'paragraph') {
     // ひな形を作る画面：段落の種類を切り替える（mockups/v70 案C。言葉の切れ目で折り返す）
     const prefilled = !!findParagraph(snap.report, editingId)?.prefilled
@@ -864,7 +862,7 @@ export function SelectionTools({ editor, snap, phone, template }: SelectionTools
           ) : (
             <Tool label={'小見出し\nにする'} icon={Icon.heading3} once title="この中見出しを、小見出しにする（（1）の番号は自動で付きます）" onClick={() => editor.setSubheadingLevel(editingId, true)} />
           ))}
-        <Tool label="削除" icon={Icon.remove} danger title={editingKind === 'chapter' ? 'この大見出しを削除（中の段落なども消えます）' : minor ? 'この小見出しを削除' : 'この中見出しを削除'} onClick={remove} />
+        <Tool label="削除" icon={Icon.remove} danger title={editingKind === 'chapter' ? (editor.canRemoveChapterTitle(editingId) ? 'この大見出しを削除（中の段落なども消すかを選べます）' : 'この大見出しを削除（中の段落なども消えます）') : minor ? 'この小見出しを削除' : 'この中見出しを削除'} onClick={remove} />
       </div>
     )
   }

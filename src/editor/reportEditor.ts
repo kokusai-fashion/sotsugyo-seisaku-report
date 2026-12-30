@@ -4974,6 +4974,19 @@ export class ReportEditor {
     this.removeNow((r) => (editable.kind === 'chapter' ? ops.removeChapter(r, id) : ops.removeBlock(r, id)), what)
   }
 
+  /** 大見出しだけを消せるか（前の章があるとき。中身はその続きになる：mockups/v146 案B） */
+  canRemoveChapterTitle(id: string): boolean {
+    return this.report.body.findIndex((c) => c.id === id) > 0
+  }
+
+  /** 大見出しだけを消す（中の文章・図・表は、前の章の続きにする）。removeBlock と同じく、消したばかりで組み直していなければ何もしない */
+  removeChapterTitle(id: string): void {
+    if (!this.canRemoveChapterTitle(id) || this.removed.size > 0) return
+    this.hideStyle.textContent = ''
+    this.currentId = null
+    this.removeNow((r) => ops.removeChapterTitle(r, id), '大見出しだけ')
+  }
+
   removeSelected(): void {
     const s = this.selection
     if (s?.kind === 'cellImage') return this.removeCellImageAt(s.id)

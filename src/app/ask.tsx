@@ -18,14 +18,25 @@ export interface AskOptions {
   danger?: boolean
 }
 
+/** 選ぶ窓の、1つの選び方（押すとどうなるかを、ボタンの中に書く） */
+export interface AskChoice {
+  key: string
+  label: string
+  note: string
+  /** 消える中身が多い方（赤い字にする） */
+  danger?: boolean
+}
+
 export interface Ask {
   /** 確かめる（進めるなら true、やめる・閉じるなら false） */
   confirm: (text: string, options?: AskOptions) => Promise<boolean>
   /** 知らせる（「OK」か閉じるで終わる） */
   alert: (text: string, options?: { title?: string }) => Promise<void>
+  /** いくつかのやり方から選ぶ（選んだ choices の key。やめる・閉じるなら null）。text：題になる問いの文と、下に添える一言（届いた声 1230-001。mockups/v146 案B） */
+  choose: <K extends string>(text: string, choices: (AskChoice & { key: K })[]) => Promise<K | null>
 }
 
-const AskContext = createContext<Ask>({ confirm: () => Promise.resolve(false), alert: () => Promise.resolve() })
+const AskContext = createContext<Ask>({ confirm: () => Promise.resolve(false), alert: () => Promise.resolve(), choose: () => Promise.resolve(null) })
 /** 確認の窓を出している間か（その間は、押したボタンの「〜しています…」を出さない：Busy.tsx の BusyLabel） */
 const AskingContext = createContext(false)
 
@@ -36,10 +47,12 @@ export const useAsk = (): Ask => useContext(AskContext)
 export const useAsking = (): boolean => useContext(AskingContext)
 
 interface Request {
-  kind: 'confirm' | 'alert'
+  kind: 'confirm' | 'alert' | 'choose'
   text: string
   options: AskOptions
-  resolve: (ok: boolean) => void
+  choices?: AskChoice[]
+  /** true：進める（choose では、選んだ key）／false：やめる・閉じる */
+  resolve: (answer: boolean | string) => void
 }
 
 /** 確認の窓を出せるようにする（ツール全体を包む）。窓は1つずつ（開いているときに次を頼まれたら、前のものは「やめる」にする） */
@@ -47,20 +60,24 @@ export function AskProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<Request | null>(null)
   const current = useRef<Request | null>(null)
   const open = useCallback(
-    (kind: Request['kind'], text: string, options: AskOptions) =>
-      new Promise<boolean>((resolve) => {
+    (kind: Request['kind'], text: string, options: AskOptions, choices?: AskChoice[]) =>
+      new Promise<boolean | string>((resolve) => {
         current.current?.resolve(false)
-        const next = { kind, text, options, resolve }
+        const next = { kind, text, options, choices, resolve }
         current.current = next
         setRequest(next)
       }),
     [],
   )
   const [ask] = useState<Ask>(() => ({
-    confirm: (text, options = {}) => open('confirm', text, options),
+    confirm: async (text, options = {}) => (await open('confirm', text, options)) === true,
     alert: async (text, options = {}) => void (await open('alert', text, options)),
+    choose: async (text, choices) => {
+      const key = await open('choose', text, {}, choices)
+      return choices.find((c) => c.key === key)?.key ?? null
+    },
   }))
-  const answer = (ok: boolean) => {
+  const answer = (ok: boolean | string) => {
     const r = current.current
     current.current = null
     setRequest(null)
@@ -76,12 +93,13 @@ export function AskProvider({ children }: { children: ReactNode }) {
   )
 }
 
-function AskDialog({ request, onAnswer }: { request: Request; onAnswer: (ok: boolean) => void }) {
+function AskDialog({ request, onAnswer }: { request: Request; onAnswer: (answer: boolean | string) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useDialogFocus(ref, () => onAnswer(false))
-  const parts = request.kind === 'confirm' ? confirmParts(request.text) : { title: 'お知らせ', body: request.text.trim() }
+  const parts = request.kind !== 'alert' ? confirmParts(request.text) : { title: 'お知らせ', body: request.text.trim() }
   const title = request.options.title ?? parts.title
-  const danger = request.options.danger === true
+  const choices = request.kind === 'choose' ? (request.choices ?? []) : []
+  const danger = request.options.danger === true || choices.some((c) => c.danger)
   return (
     <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onAnswer(false)}>
       {/* data-text：言葉そのまま（確かめのスクリプトが読む：scripts/e2e/confirmUi.mjs） */}
@@ -92,7 +110,20 @@ function AskDialog({ request, onAnswer }: { request: Request; onAnswer: (ok: boo
             ×
           </button>
         </header>
-        <div id="ask-body" className="confirm-body">
+        {choices.length > 0 && (
+          <div className="ask-choices">
+            {/* data-confirm="ok"：今までの「削除する」と同じ方（確かめのスクリプトが押す） */}
+            {choices.map((c) => (
+              <button key={c.key} className={c.danger ? 'danger' : undefined} data-choice={c.key} data-confirm={c.danger ? 'ok' : undefined} onClick={() => onAnswer(c.key)}>
+                <b>{c.label}</b>
+                <small>
+                  <Keep text={c.note} />
+                </small>
+              </button>
+            ))}
+          </div>
+        )}
+        <div id="ask-body" className={`confirm-body${choices.length ? ' after-choices' : ''}`}>
           {parts.body
             .split(/\n{2,}/)
             .filter(Boolean)
@@ -111,14 +142,16 @@ function AskDialog({ request, onAnswer }: { request: Request; onAnswer: (ok: boo
             )}
         </div>
         <div className="row-buttons confirm-buttons">
-          {request.kind === 'confirm' && (
+          {request.kind !== 'alert' && (
             <button data-confirm="cancel" data-autofocus={danger || undefined} onClick={() => onAnswer(false)}>
               やめる
             </button>
           )}
-          <button className={danger ? 'danger-fill' : 'primary'} data-confirm="ok" data-autofocus={!danger || undefined} onClick={() => onAnswer(true)}>
-            {request.options.ok ?? 'OK'}
-          </button>
+          {request.kind !== 'choose' && (
+            <button className={danger ? 'danger-fill' : 'primary'} data-confirm="ok" data-autofocus={!danger || undefined} onClick={() => onAnswer(true)}>
+              {request.options.ok ?? 'OK'}
+            </button>
+          )}
         </div>
       </div>
     </div>

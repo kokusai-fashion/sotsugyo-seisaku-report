@@ -228,6 +228,24 @@ describe('ブロックの追加と削除', () => {
     expect(added.body.map((c) => c.id)).toEqual(['c1', 'c2', 'cx', 'c3'])
     expect(ops.removeChapter(added, 'cx').body.map((c) => c.id)).toEqual(['c1', 'c2', 'c3'])
   })
+
+  it('大見出しだけを消すと、中身は前の章の続きになる。いちばん前の大見出しは変えない（届いた声 1230-001）', () => {
+    const [c1, c2, c3] = report.body
+    const joined = ops.removeChapterTitle(report, 'c2')
+    expect(joined.body.map((c) => [c.id, c.title])).toEqual([[c1.id, c1.title], [c3.id, c3.title]])
+    expect(joined.body[0].blocks).toEqual([...c1.blocks, ...c2.blocks])
+    expect(joined.body[1]).toBe(c3)
+    expect(ops.removeChapterTitle(report, 'c1')).toBe(report)
+    expect(ops.removeChapterTitle(report, 'ない')).toBe(report)
+  })
+
+  it('大見出しだけを消すとき、前の章の終わりの改ページと空の段落は除く。「ここに書くこと」の付いた段落は残す', () => {
+    const withEnd = (...blocks: Report['body'][number]['blocks']): Report => ({ ...report, body: report.body.map((c, i) => (i === 0 ? { ...c, blocks: [...c.blocks, ...blocks] } : c)) })
+    const ids = (r: Report) => ops.removeChapterTitle(r, 'c2').body[0].blocks.map((b) => b.id)
+    const plain = [...report.body[0].blocks, ...report.body[1].blocks].map((b) => b.id)
+    expect(ids(withEnd({ type: 'paragraph', id: 'e1', content: [{ type: 'text', text: '　' }] }, { type: 'pageBreak', id: 'b1' }))).toEqual(plain)
+    expect(ids(withEnd({ type: 'paragraph', id: 'e2', content: [], hint: '工夫した点を書く。' }))).toContain('e2')
+  })
 })
 
 describe('図を入れる（書いている位置に（図n）、段落の下に図）', () => {

@@ -12,7 +12,7 @@ import type { BodyBlock, Report, WorkPhotoPage } from '../model/types'
  * 削除したもの（知らせの言葉に使う）。下書き：コースを変えて、本文の下書きをそのコースのひな形に入れ替えた。
  * 選んだ文：紙面をなぞって選んだ範囲を Delete・Backspace で消した／切り取り：選んだ範囲を Ctrl+X で切り取った（editor/rangeOps.ts）
  */
-export type RemovedWhat = '段落' | '中見出し' | '小見出し' | '大見出し（章）' | '図' | '表' | '表の行' | '表の列' | '改ページ' | '作品写真' | '作品写真のページ' | '写真を詰めた' | '写真を移した' | '表の画像' | '下書き' | '選んだ文' | '切り取り' | '図を動かした'
+export type RemovedWhat = '段落' | '中見出し' | '小見出し' | '大見出し（章）' | '大見出しだけ' | '図' | '表' | '表の行' | '表の列' | '改ページ' | '作品写真' | '作品写真のページ' | '写真を詰めた' | '写真を移した' | '表の画像' | '下書き' | '選んだ文' | '切り取り' | '図を動かした'
 
 /**
  * 画面の下に出す知らせの中身。
@@ -58,6 +58,7 @@ export function noticeText(notice: NoticeBody): string {
       if (notice.what === '写真を詰めた') return '写真を詰める前に戻しました'
       if (notice.what === '写真を移した') return '写真を移す前に戻しました'
       if (notice.what === '図を動かした') return '図を動かす前に戻しました'
+      if (notice.what === '大見出しだけ') return '大見出しを戻しました'
       return notice.what === '切り取り' ? '切り取る前に戻しました' : `${notice.what}を戻しました`
     case 'removed': {
       // note：添える一言（選んだ範囲に大見出しがかかったが、大見出しは残した、など）
@@ -72,6 +73,8 @@ export function noticeText(notice: NoticeBody): string {
       if (notice.what === '写真を移した') return `あふれた写真を次のページへ移しました${note}`
       // 図をつかんで運んだ（気づかずに動かしたときも戻せるように。依頼者の選択 2026-10-26）
       if (notice.what === '図を動かした') return `図を動かしました${note}`
+      // 大見出しだけを消して、中身を前の章の続きにした（届いた声 1230-001。mockups/v146 案B）
+      if (notice.what === '大見出しだけ') return `大見出しだけを消しました${note}`
       // 表の行・列：道具の「行を消す」「列を消す」と同じ「消しました」
       if (notice.what === '表の行' || notice.what === '表の列') return `${notice.what}を消しました${note}`
       return notice.what === '作品写真' || notice.what === '表の画像' ? `${notice.what}を外しました` : `${notice.what}を削除しました${note}`
@@ -196,6 +199,10 @@ function changedInList<T extends { id: string }>(was: T[], now: T[], place: (ite
 
 function changedInBody(before: Report, after: Report): ChangedPlace | null {
   const was = new Map(before.body.map((c) => [c.id, c]))
+  // 大見出しだけを消したのを戻した（前の章に入っていた中身が、章に戻った）：その大見出し（前の章の終わりではなく）
+  const had = new Set(before.body.flatMap((c) => c.blocks.map((b) => b.id)))
+  const back = after.body.find((c) => !was.has(c.id) && c.blocks.some((b) => had.has(b.id)))
+  if (back) return { kind: 'block', id: back.id }
   for (const chapter of after.body) {
     const old = was.get(chapter.id)
     // 章ごと戻した：章の見出し

@@ -7,6 +7,7 @@ import { setWritingZoomOn, writingZoomOn } from '../editor/pinchZoom'
 import { BAND_SIDE_QUERY, forTouch, paragraphHint, photoToolsAtSide } from './bandText'
 import { Icon } from './icons'
 import { useAsk, type Ask } from './ask'
+import { removeBlockAsked, UNDO_WORDS } from './removeAsked'
 import { SelectionTools } from './Palette'
 import { TableSizeSheet } from './TableSize'
 import { ON_MAC } from '../editor/selectionBar'
@@ -220,10 +221,7 @@ function EditSheet({ editor, snap, hostRef }: { editor: ReportEditor; snap: Edit
           <button
             className="danger"
             onMouseDown={keepFocus}
-            onClick={async () => {
-              if (snap.editingKind === 'chapter' && editor.chapterWritten(id!) && !(await ask.confirm('大見出しを削除すると、その中の中見出し・段落・図表もすべて消えます。削除しますか？\n（画面の上の「戻す」で戻せます）', { ok: '削除する', danger: true }))) return
-              editor.removeBlock(id!)
-            }}
+            onClick={() => void removeBlockAsked(editor, ask, id!, UNDO_WORDS.phone)}
           >
             {Icon.remove}削除
           </button>
@@ -554,10 +552,7 @@ function DirectBar({ editor, snap, guiding, issue }: { editor: ReportEditor; sna
             <button
               className="danger"
               onMouseDown={keepFocus}
-              onClick={async () => {
-                if (snap.editingKind === 'chapter' && editor.chapterWritten(id!) && !(await ask.confirm('大見出しを削除すると、その中の中見出し・段落・図表もすべて消えます。削除しますか？\n（画面の上の「戻す」で戻せます）', { ok: '削除する', danger: true }))) return
-                editor.removeBlock(id)
-              }}
+              onClick={() => void removeBlockAsked(editor, ask, id, UNDO_WORDS.phone)}
             >
               {Icon.remove}
               <span>削除</span>

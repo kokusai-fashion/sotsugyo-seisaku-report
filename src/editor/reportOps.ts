@@ -654,6 +654,21 @@ export function removeChapter(report: Report, id: string): Report {
   return { ...report, body: report.body.filter((c) => c.id !== id) }
 }
 
+/**
+ * 大見出しだけを消し、中の文章・図・表は前の章の続きにする（届いた声 1230-001：章立てを直すとき、大見出しだけを消せなかった。
+ * 依頼者の選択 2026-12-30 mockups/v146 案B）。前の章の終わりの改ページと、何も書いていない段落は、続きになるので除く
+ * （「ここに書くこと」の説明が付いた段落は残す）。いちばん前の章は前の章がないので、同じ原稿を返す
+ */
+export function removeChapterTitle(report: Report, id: string): Report {
+  const index = report.body.findIndex((c) => c.id === id)
+  if (index < 1) return report
+  const kept = [...report.body[index - 1].blocks]
+  const needless = (b: BodyBlock | undefined) => b?.type === 'pageBreak' || (b?.type === 'paragraph' && !b.hint && b.content.every((n) => n.type === 'text' && !n.text.trim()))
+  while (needless(kept[kept.length - 1])) kept.pop()
+  const joined = { ...report.body[index - 1], blocks: [...kept, ...report.body[index].blocks] }
+  return { ...report, body: report.body.flatMap((c, i) => (i === index - 1 ? [joined] : i === index ? [] : [c])) }
+}
+
 // ---- 図を入れる（書いている文の終わりに（図n）を入れ、段落の下に図を置く） ----
 
 /** 段落を探す（本文） */
